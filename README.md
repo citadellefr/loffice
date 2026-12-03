@@ -8,8 +8,7 @@ Office users. It is developed by [Citadelle](https://github.com/citadellefr),
 where it replaces a LibreOffice-based editor, and is released under the MIT
 license.
 
-L'Office is at version 1.1.0 (1.0.0 was its first stable release), for `.docx`, `.xlsx`
-and `.pptx` files. See the [changelog](CHANGELOG.md).
+Version 1.1.0: see the [changelog](CHANGELOG.md).
 
 ## Principles
 
@@ -30,17 +29,15 @@ and `.pptx` files. See the [changelog](CHANGELOG.md).
 | [`drawingml`](drawingml) | The DrawingML of all three formats: colors, fills, lines, geometries, positions and text bodies, read as JSON and text flows, written back as patches of the XML they came from. |
 | [`pptx`](pptx) | Presentations as trees: masters, layouts, slides, shapes, tables of rows and cells, and notes; table styles, Office's built-in ones included. Only what changed is written back; a copied shape keeps its pictures and links. |
 | [`xlsx`](xlsx) | Workbooks as trees: sheets, grids of cells and cell formats. Only the sheets that changed are written back; what the file keeps as XML moves with the rows and columns inserted and removed. CSV files are read as workbooks of one sheet and written back as they were read. |
+| [`chart`](chart) | The charts of all three formats, read into what a client needs to draw them: plots, series with the values Office cached, axes, title, legend, fills and lines. Only what changed is written back. |
 | [`agent`](agent) | An AI in a room, as one more participant: it reads a document as Markdown or CriticMarkup, and edits it by batches of revisions signed with its name; it edits presentations and workbooks directly, in view of everyone, and takes back only its own edits. |
 | [`mcp`](mcp) | The agent as an MCP server (Model Context Protocol, 2025-06-18) that a host mounts beside its hub as an `http.Handler`, and that `cmd/loffice-mcp` speaks on standard input and output: thirty tools to read, search, edit, comment, review and undo in documents, presentations and workbooks, each call authorized by the host. |
 | [`docx`](docx) | Word documents as trees: the body and the headers and footers as blocks, paragraphs as flows whose attributes are their formatting and that of their characters, tables of rows and cells; styles, lists and sections read for the editor. Only the parts that changed are written back, and what the model does not cover rides along in the nodes. |
 | [`legacy`](legacy) | The documents of Office 97 to 2003, converted once into those of today: Excel workbooks (`.xls`) with their cells, formulas, formats, sizes, merged cells, frozen panes and names. What a file held that its conversion leaves out is told, never lost in silence. |
-| [`formula`](formula) | Excel formulas parsed and calculated in the French locale, 223 functions, number formats, and an engine that calculates again only what a change reaches. |
+| [`formula`](formula) | Excel formulas parsed and calculated in the French locale, number formats, and an engine that calculates again only what a change reaches. |
 | [`opc`](opc) | The zip container of Office documents: parts, content types, relationships. Untouched parts are copied without being decompressed. Guards against zip bombs, unsafe paths and forged sizes. |
-| `internal/xmltok` | An XML tokenizer that allocates nothing per token and keeps the exact bytes of every element, several times faster than `encoding/xml` and checked against it. |
-| `internal/prototype/pagination` | A measure, not a feature: how often a page laid out with metric-compatible free fonts ends where Word ended it. |
-| `internal/partrel` | Relationships named across the parts of a package, so that what points to a picture or a link can move from a part to another. |
-| `internal/xmldom` | A tree of XML elements that keep the bytes they were read from: only what changed is written anew. |
-| `internal/xmlcanon` | Whether two XML parts mean the same thing to Office, whatever their prefixes, quoting or layout: how rewritten parts are checked. |
+
+The packages under `internal/` are described by their package documentation.
 
 ## AI participants
 
@@ -191,7 +188,7 @@ or, in the configuration of any client that starts MCP servers:
 {"mcpServers": {"loffice": {"command": "/path/to/loffice-mcp", "args": ["-root", "/home/me/documents", "-name", "Assistant"]}}}
 ```
 
-The documents are the Word files under `-root`, named by their path from it
+The documents are the files under `-root` that a hub serves, named by their path from it
 (`doc_list` gives them). A path that leaves the root, by `..`, an absolute
 path or a link, is refused and nothing outside is read or written. Any user
 is accepted: the process is the user's own. Edits are saved after a pause,
