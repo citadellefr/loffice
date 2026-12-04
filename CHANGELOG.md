@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 — 2026-12-03
+
+- Requires trame v0.6.0 (Go module and Dart package, `ref: v0.6.0`) instead of
+  v0.5.0 and v0.5.1, so an application that also uses trame v0.6.0 no longer
+  needs a `dependency_overrides` entry.
+- No change to the L'Office API.
+
 ## 1.1.0 — 2026-11-13
 
 - New widget `DocPreview({required Tree tree, required DocKind kind, MediaFetcher? media, Key? key})`
