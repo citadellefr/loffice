@@ -17,11 +17,10 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m129** Tests xlsx de l'agent : attendre le recalcul du hub en interrogeant Range jusqu'à ce que la cellule ait la valeur ET la formule attendues, car la valeur seule peut déjà être la bonne avant que le Follower réécrive la formule décalée par un insert/delete. — _ag2b, t26_
 
 ### dart/lib/src/excel/editor.dart
-- **m178** Dart (excel/editor.dart) : une suite d'éditions qui doit s'arrêter au premier refus de la session s'applique avec `.every(_edit)` et non `forEach` (insertTableEdits, totalsEdits) ; sinon la ligne de total d'un tableau est ajoutée malgré un refus. Les autres `_edit` du dossier sont des appels uniques. — _a4, t43_
+- **m178** (à_revérifier) Dart (excel/editor.dart) : une suite d'éditions qui doit s'arrêter au premier refus de la session s'applique avec `.every(_edit)` et non `forEach` (insertTableEdits, totalsEdits) ; sinon la ligne de total d'un tableau est ajoutée malgré un refus. Les autres `_edit` du dossier sont des appels uniques. — _a4, t43_
 
 ### dart/lib/src/excel/formula_text.dart
-- **m26** (à_revérifier) Fonction Excel ajoutée au package Go formula : son nom français va dans la table Dart `_functions` de dart/lib/src/excel/formula_text.dart (le package Go ne connaît que les noms anglais ; la table est une bijection, deux noms anglais ne peuvent partager un nom français). Si elle date d'Excel 2010 ou après, la déclarer aussi dans `newer` (formula/rewrite.go, rempli par init ; contient en plus ANCHORARRAY et SINGLE) et dans `_newer`/`_windowed` du fichier Dart, qui doivent rester alignés ; sinon une formule saisie est enregistrée sans préfixe _xlfn. Ne pas confondre avec `prefixes` de formula/fn_eng.go (préfixes du système métrique). — _ag2, t8_
-- **m99** (à_revérifier) (dormante : jamais utile, 0/8) Noms français des fonctions Excel 365 de manipulation de tableaux (table `_functions` de dart/lib/src/excel/formula_text.dart) : les pages Microsoft fr-FR laissent DROP et EXPAND non traduits ; EXCLURE et ETENDRE viennent d'autres sources et sont à vérifier avec Excel FR. — _ag1, t12_
+- **m26** Fonction Excel ajoutée au package Go formula : son nom français va dans la table Dart `_functions` de dart/lib/src/excel/formula_text.dart (le package Go ne connaît que les noms anglais ; la table est une bijection, deux noms anglais ne peuvent partager un nom français). Si elle date d'Excel 2010 ou après, la déclarer aussi dans `newer` (formula/rewrite.go, rempli par init ; contient en plus ANCHORARRAY et SINGLE) et dans `_newer`/`_windowed` du fichier Dart, qui doivent rester alignés ; sinon une formule saisie est enregistrée sans préfixe _xlfn. Ne pas confondre avec `prefixes` de formula/fn_eng.go (préfixes du système métrique). — _ag2, t8_
 
 ### dart/test/chart_extended_test.dart
 - **m218** Tests de peintre Dart : utiliser un Canvas espion (noSuchMethod) avec un ColorContext à schéma d'accent non vide, sinon aucune forme remplie n'est vue. (Pour lancer dart/flutter sans PATH, voir m2.) — _ag1, t55_
@@ -81,6 +80,9 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### dart/lib
 - **m7** Le reformatage Dart à page_width 200 peut laisser des `if` sans accolades sur plusieurs lignes, que flutter_lints signale (curly_braces_in_flow_control_structures) : relancer flutter analyze après dart format. — _ag1, t1_
 
+### docx/fuzz_test.go
+- **m160** Fuzz docx/pptx : une exécution = 3 Open + 2 écritures (~20 000 à 30 000 allocs) ; débit mesuré au-dessus de 100 exec/s, sans comportement quadratique (profil go test -cpuprofile, benchmark FuzzOpen). Les « 0 exec/s » vus pendant ~30 s sont la minimisation des entrées intéressantes, que go ne compte pas, surtout sur une machine chargée : ce n'est pas un blocage. — _a4, t32_
+
 ### formula/engine.go
 - **m19** (à_revérifier) formula : les plages sont évaluées paresseusement, et la conversion scalaire (Context.scalar) lit les cellules après Eval. Tout état « en cours de calcul » (busy, pile) doit donc être levé après le remplissage de la valeur (fill), pas juste après Eval. — _ag5, t5_
 - **m65** (à_revérifier) formula/engine.go : Calc rend dynamique toute formule tapée par le client, même scalaire (xlsx/calc.go, SetDynamic), donc un parcours de tout e.spills par cellule, formule ou lecture de plage devient quadratique : les parcours doivent porter sur e.spread, l'index des formules dynamiques dont la plage, voulue ou déversée, dépasse leur cellule. e.spread est tenu à jour par spreads (set et spill) ; une formule redevenue d'une cellule n'en sort qu'à la fin de Recalc. BenchmarkFollow ne charge que des formules lues du fichier ; pour mesurer les formules saisies (Calc.set typed=true), utiliser BenchmarkFollowTyped (xlsx/calc_test.go), un collage OpCel de milliers de formules. — _ag6, t6_
@@ -109,9 +111,6 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### formula/fn_stats.go
 - **m169** formula : depuis les tables compactes, deux aires de même forme n'ont pas forcément la même longueur de Cells (c.table tient les lignes de la feuille + une vide répétée, selon R1). Pour lire plusieurs aires en parallèle (SUMIF, COUNTIFS), itérer sur Rows*Cols avec At(i/Cols, i%Cols), jamais indexer Cells[i] d'une table par l'indice d'une autre. — _ag4, t33_
 
-### formula/functions.go
-- **m179** (à_revérifier) formula : une table compacte a une taille logique (Rows×Cols) sans rapport avec ses cellules tenues ; maxCells ne borne que held*cols. Tout parcours par Rows×Cols, notamment eachOf, peut donc énumérer 1,7e10 cellules (A:XFD+1) et épuiser la mémoire. Tester les formules hostiles sur A:XFD, pas seulement sur MUNIT. — _oa, t33_
-
 ### internal/xmldom/xmldom_test.go
 - **m37** loffice : opc importe internal/xmldom (opc/strict.go). Un test d'internal/xmldom ou d'internal/xmltok (package interne) ne doit donc pas importer opc, sinon il y a un cycle d'import en test. Pour lire un zip dans ces tests, utiliser archive/zip. — _ag1, t7_
 
@@ -119,7 +118,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m132** Un test d'annulation xlsx doit vérifier toute la grille, pas une cellule : après une annulation fausse, B1 peut valoir la bonne valeur par hasard alors que lignes et colonnes sont restées décalées. — _ag2, t26_
 
 ### pptx/builtin_test.go
-- **m42** pptx TestBuiltinStyles compare builtin_styles.dart à la sortie de dartStyles (pptx/builtin_test.go), qui imite dart format : un id par ligne, sauf si la liste tient dans dartPageWidth (200, le page_width de dart/analysis_options.yaml). Changer ce page_width ou reformater builtin_styles.dart casse le test ; garder la constante alignée. — _a4, t27_
+- **m42** (à_revérifier) pptx TestBuiltinStyles compare builtin_styles.dart à la sortie de dartStyles (pptx/builtin_test.go), qui imite dart format : un id par ligne, sauf si la liste tient dans dartPageWidth (200, le page_width de dart/analysis_options.yaml). Changer ce page_width ou reformater builtin_styles.dart casse le test ; garder la constante alignée. — _a4, t27_
 
 ### pptx/corpus_test.go
 - **m213** Les tests pptx qui construisent writer{} à la main (corpus_test.go) doivent initialiser spids, sinon panic dans writer.shape. — _ag2, t53_
@@ -167,6 +166,9 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m152** Record.Lost (agent) liste ce qu'UndoMine a annulé sans pouvoir le refaire : les notes d'une slide et les commentaires d'autrui, que le Check pptx interdit de recréer. L'outil MCP undo_mine l'affiche avec « Not restored ». — _ag2, t26_
 - **m166** (à_revérifier) loffice agent : le planner ne supprime directement que les insertions de l'agent faites pour le même utilisateur (docx.BehalfOf == lot, ou même date que le lot) ; sinon la suppression est une révision de suivi (jamais d'effacement sans trace). — _ag1, t36_
 
+### agent/slides.go
+- **m134** Participant IA dans PowerPoint et Excel : agent/slides.go, agent/sheets.go et agent/direct.go (édition directe), avec leurs outils MCP (mcp/tools.go, tous avec schéma). L'annulation (UndoMine) d'une suppression de lignes/colonnes xlsx ne se réduit pas à ins + cellules + formules : voir m175 pour ce que le Follower décale ou retire aussi. — _a4, t26_
+
 ### agent/state.go
 - **m51** (à_revérifier) Le paquet loffice/agent donne aux paragraphes des ids pN qui suivent leur marque, et aux tableaux des ids tN. Ces ids et les versions (jeton de session-n) ne valent que pour un même Agent : une autre session renumérote. Le Journal (Options.Journal) transmet de session en session le « au nom de » des révisions. — _ag5, t23_
 
@@ -178,10 +180,10 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m141** (à_revérifier) Dans chart.Patch et refresh, une série est identifiée par son index (c:idx), pas par sa position : un client qui ajoute une série doit lui donner un index que le tracé n'a pas, sinon elle reprend l'élément de cet index avec sa mise en forme. Dart : ChartEdits.setSeries. — _ag1, t18_
 
 ### dart/lib/loffice.dart
-- **m214** IA visible dans les éditeurs Dart : ils prennent `AiParticipant? ai` (id + nom, exporté par loffice.dart) ; sans lui aucun élément propre à l'IA n'apparaît. chrome/ai.dart porte tout le partagé : peerColor/peerLabel (couleur aiColor et libellé « ✦ nom » du pair reconnu par son id), paintTag (étiquette), AiAvatar, et AiMarks (lit les marques `recent` de l'eph, fondu sur 4 s). Excel et PowerPoint recréent leurs AiMarks quand `ai` change (_watchAi dans didUpdateWidget) ; Word lit widget.ai au tracé. — _a4, t60_
+- **m214** (à_revérifier) IA visible dans les éditeurs Dart : ils prennent `AiParticipant? ai` (id + nom, exporté par loffice.dart) ; sans lui aucun élément propre à l'IA n'apparaît. chrome/ai.dart porte tout le partagé : peerColor/peerLabel (couleur aiColor et libellé « ✦ nom » du pair reconnu par son id), paintTag (étiquette), AiAvatar, et AiMarks (lit les marques `recent` de l'eph, fondu sur 4 s). Excel et PowerPoint recréent leurs AiMarks quand `ai` change (_watchAi dans didUpdateWidget) ; Word lit widget.ai au tracé. — _a4, t60_
 
 ### dart/lib/src/excel/formula_text.dart
-- **m29** (à_revérifier) Les noms français de T.TEST et CHISQ.TEST sont T.TEST et CHISQ.TEST (non traduits) ; leurs noms de compatibilité sont TEST.STUDENT et TEST.KHIDEUX. — _ag2, t8_
+- **m29** Noms français dans la table `_functions` de dart/lib/src/excel/formula_text.dart : T.TEST et CHISQ.TEST ne sont pas traduits (leurs noms de compatibilité sont TEST.STUDENT et TEST.KHIDEUX) ; les pages Microsoft fr-FR laissent aussi DROP et EXPAND non traduits, et leurs noms EXCLURE et ETENDRE viennent d'autres sources, à vérifier avec Excel FR. — _ag2, t8_
 
 ### dart/lib/src/pdf/canvas.dart
 - **m207** (à_revérifier) (dormante : jamais utile, 0/8) Export PDF (Dart) : PdfExport.ignored (Set<Ignored>, enum de pdf/canvas.dart) et PdfExport.missing (caractères sans police) disent ce que l'export a écarté. wordPdf, deckPdf et workbookPdf prennent `PdfExport? export`, et les trois éditeurs appellent showExportNotice(messenger, _s, pdfExport) (chrome/export_notice.dart), qui montre dans un SnackBar l'avis de strings.exportNotice(missing, ignored), null si rien n'a été écarté. — _a4, t59_
@@ -200,18 +202,31 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m165** (à_revérifier) loffice docx : l'attribution « au nom de » d'une révision de l'agent est un nœud `behalf` (parent doc, id déterministe docx.BehalfNode(auteur, date, utilisateur)) écrit dans w:docVars de settings.xml (variable loffice.behalf.<id>) ; docx.BehalfOf(tree, auteur, date) la relit. Check refuse un nœud behalf d'un autre auteur, sa suppression et sa modification ; l'id déterministe fait refuser par le hub un doublon. Agent.date() saute les dates déjà prises. Options.Journal ne sert plus qu'à la monotonie des dates. — _ag1, t36_
 - **m187** docx : à l'enregistrement, writer.liveBehalf ne garde que les nœuds behalf dont (auteur, date UTC) est porté par une révision (w:ins/w:del/…PrChange) d'une partie wordprocessingml du paquet ; settings.xml est réécrit si cet ensemble diffère de celui lu. BehalfOf compare aussi auteur et date du nœud (l'id FNV-32 seul peut collisionner). — _ag5, t48_
 
+### docx/write.go
+- **m229** (dormante : jamais utile, 0/8) Champs Word : la liste blanche d'édition de docx/write.go accepte les champs TOC, SEQ, REF, PAGEREF, les signets et les caractères de champ créés par un client ; docx/builtin.go définit les styles TOC 1 à 3. Côté Dart (word/fields.dart), updateFields(doc, layout, strings, {now, where}) rend l'édition qui met à jour dates et heures, numéros de SEQ, textes de REF, pages et tables des matières (signets _Toc créés ou réutilisés), en laissant tels quels les champs en erreur ; insertToc insère une table des matières (tocInstructions = TOC \o "1-3" \h). — _a4, t57_
+
+### drawingml/effect.go
+- **m196** Ombres externes DrawingML : drawingml.ReadShadow (drawingml/effect.go) lit l'a:outerShdw d'un a:effectLst en Shadow{Color, Blur, Dist, Dir} (Blur et Dist en EMU) et ShapeProps l'expose dans l'attribut « shadow ». Côté Dart, ShapeStyle.shadow (powerpoint/deck.dart) est peint par DrawingPainter.shadow (drawing/paint.dart, appelé par slide_painter.dart : ombre du remplissage, ou du contour si la forme n'a pas de remplissage) et passe au PDF par PdfCanvas drawShadow/_blur (pdf/canvas.dart). — _a4, t49_
+
+### format.go
+- **m9** Hub (format.go) : un panic de Open, Check, Encode, Follow, media ou addPicture rend une erreur, pile journalisée par slog, au lieu de tuer le serveur ; le helper guard (format.go) est différé dans open et dans chaque méthode, texte et CSV compris. Si Follow panique, Calc.Refresh (xlsx/calc.go) recalcule les formules du classeur depuis l'arbre. — _a4, t2_
+
 ### formula/engine.go
 - **m60** (à_revérifier) formula/engine.go : Engine.run calcule une liste de formules (all) par tour de déversement. Les cercles se cherchent sur all, pas sur e.dirty : ordre de lecture (Kahn) puis components (Tarjan) sur le reste ; join remet cf.circle à nil à chaque tour. Les cercles dynamiques (INDIRECT/OFFSET) sont trouvés à l'évaluation par loop, à partir de la pile e.stack, et fusionnés. Sans Options.Iteration, les cellules d'un cercle valent 0 ; avec, resolve les recalcule jusqu'à Count tours ou jusqu'à un écart < Delta, et e.again relance un second passage. Le recalcul again ne vide pas e.filled, qui garde les cellules qu'un déversement a libérées. — _ag6, t6_
 - **m147** formula.Engine.Known(circular) donne au nouvel engin les cercles de celui qu'il remplace et marque le scan fait ; Calc.Follow s'en sert quand l'édition ne fait que renommer des feuilles ou régler l'itération (mêmes positions, mêmes lectures), sinon Circular() refait un scan complet. Exception : si un texte (formule, nom défini, validation…) cite un nom que prend une feuille renommée, sheetsChanged() renvoie vrai, graph passe à vrai et Known n'est pas appelé. — _ag3, t34_
 
 ### formula/eval.go
-- **m232** formula : Table (value.go : held, cut, blankTail, At) ne porte que les premières lignes remplies d'une plage, le reste étant un blanc répété ; Context.table (eval.go) rogne une plage de lignes ou colonnes entières à la taille utilisée de sa feuille (pour tables(), voir m172). newTable (eval.go) est la seule fabrique de tables dont la taille logique dépasse les cellules tenues et rend nil, donc #NUM!, au-delà de maxSize (1<<22) cellules ; c.array rend un tableau dense ou #NUM! sans changer la forme d'une référence explicite, et c.pair lit deux tables appariées en ignorant les paires vides au-delà des lignes tenues. Tests : formula/range_test.go. — _ag4, t33_
+- **m232** (à_revérifier) formula : Table (value.go : held, cut, blankTail, At) ne porte que les premières lignes remplies d'une plage, le reste étant un blanc répété ; Context.table (eval.go) rogne une plage de lignes ou colonnes entières à la taille utilisée de sa feuille (pour tables(), voir m172). Bornes mémoire : maxCells (1<<20) ne limite que les tableaux faits d'après une taille demandée ou une zone clairsemée, une zone au moins à moitié remplie (crowded) étant admise car sa mémoire est proportionnelle au classeur ; newTable (eval.go), seule fabrique de tables dont la taille logique dépasse les cellules tenues, rend nil, donc #NUM!, au-delà de maxSize (1<<22) cellules, ce qui borne aussi tout parcours par Rows×Cols (eachOf). c.array rend un tableau dense ou #NUM! sans changer la forme d'une référence explicite, et c.pair lit deux tables appariées en ignorant les paires vides au-delà des lignes tenues. Tests (formula/range_test.go) : essayer les formules hostiles sur A:XFD (1,7e10 cellules logiques), pas seulement sur MUNIT. — _ag4, t33_
 
 ### formula/fn_lambda.go
 - **m95** (à_revérifier) Formules LAMBDA : un appel à une fonction inconnue est d'abord résolu comme un nom défini contenant une LAMBDA (Context.named), sinon ErrUnsupported ; les valeurs TypeLambda ne sortent jamais du calcul (cellule, scalar(), cellValue du moteur → #CALC!). Côté Dart (formula_text.dart), les noms de fonctions inconnus gardent leur casse dans les deux sens de traduction. — _ag5, t11_
+- **m171** formula (fn_lambda.go) : MAP, BYROW et BYCOL donnent à la LAMBDA des références, non des valeurs, quand l'argument est une plage à une zone : type `operand` (c.operand ; sub, at, line) = une cellule pour MAP, une ligne ou colonne pour BYROW/BYCOL ; tout autre tableau garde ses valeurs. Les plages de lignes ou colonnes entières sont bornées à la feuille par c.trim (eval.go), que c.table réutilise. — _a4, t41_
 
 ### formula/functions.go
-- **m164** CELL, INFO et SHEETS sont marquées `structural` (formula/functions.go), pas `volatile` : le moteur ne les recalcule (Engine.Structural()) que lorsque les feuilles du classeur changent, pas à chaque édition (×70-80 sur 100 000 formules sinon). Calc (xlsx/calc.go) implémente SheetCount() et FileName(sheet) (« [nom.xlsx]Feuille », "" sans nom) ; formula.Options.FileName est renseigné par le hub (format.go) avec path.Base du fichier servi, et engineBook les transmet à la source. — _a4, t38_
+- **m164** (à_revérifier) CELL, INFO et SHEETS sont marquées `structural` (formula/functions.go), pas `volatile` : le moteur ne les recalcule (Engine.Structural()) que lorsque les feuilles du classeur changent, pas à chaque édition (×70-80 sur 100 000 formules sinon). Calc (xlsx/calc.go) implémente SheetCount() et FileName(sheet) (« [nom.xlsx]Feuille », "" sans nom) ; formula.Options.FileName est renseigné par le hub (format.go) avec path.Base du fichier servi, et engineBook les transmet à la source. — _a4, t38_
+
+### formula/parse.go
+- **m35** (dormante : jamais utile, 0/8) formula : MaxDepth = 64 borne l'imbrication des fonctions et des parenthèses (ErrDepth, formula/parse.go). Des tests de fuzz (fuzz_test.go) couvrent formula, xlsx, chart, docx et pptx. — _a4, t4_
 
 ### formula/rewrite.go
 - **m94** (à_revérifier) formula.Stored adds _xlpm. in front of LET/LAMBDA parameters and their uses in scope (rewrite.go params()), and _xlfn. in front of LET, LAMBDA, MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY, ISOMITTED; the parser strips _xlpm. from names without a sheet. — _ag5, t11_
@@ -219,12 +234,17 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### internal/chartpart/chartpart.go
 - **m205** (à_revérifier) (dormante : jamais utile, 0/8) Graphiques docx/pptx (internal/chartpart) : le nœud porte « chart » (modèle chart.Chart, patché sur la seule partie) et « chartData » ({categories, series:[{index,name,values}]}, absent sans classeur incorporé ou pour une disposition non simple). Toute modification des données sans chartData est refusée par ErrReadOnly. En docx, le graphique est un nœud de type « chart » placé après le corps, que l'image désigne par img.chartNode. — _ag3, t45_
 
+### internal/xmltok/xmltok.go
+- **m92** Ouverture des fichiers qu'Office ouvre : xmltok accepte un DOCTYPE sans entité ni définition externe (token Doctype, ignoré par les lecteurs) et Unescape garde le contenu des CDATA ; opc lit les parties XML en UTF-16 (BOM) ou ISO-8859-1/windows-1252 (opc/encoding.go : utf8XML, déclaration réécrite en UTF-8 à la lecture seulement), et checkProlog refuse un DOCTYPE qui déclare des entités ou a une définition externe. — _a4, t30_
+
+### legacy/xlscond.go
+- **m185** legacy (.xls) : le bloc de format de nombre d'un DXFN de mise en forme conditionnelle (DXFNumIFmt ou DXFNumUsr, MS-XLS 2.5.95/99/101) devient le numFmt du <dxf> de la règle (xlscond.go : conditionalStyle, conditionalFormat ; xlsstyle.go : book.format, partagé avec style()) ; le bloc d'alignement (8 octets) est sauté, sinon il décale bordure et motif. Une liste de validation écrite dans l'enregistrement DV est une chaîne dont les valeurs finissent à un nul et dont les espaces de tête ne font pas partie (xlsvalid.go : dvFormula), comme dans Excel et LibreOffice. — _a4, t44_
+
 ### mcp/tools.go
-- **m113** loffice MCP : l'outil select (curseur ou présence de l'IA) reste autorisé comme une lecture (Access.Write=false), décision de l'hôte Citadelle : la présence ne modifie pas le document. Aucun tag de version loffice (v0.12.0…) ne doit être posé ni publié sans l'accord transmis par sys:main/orchestra. — _orchestra_
+- **m113** (à_revérifier) loffice MCP : l'outil select (curseur ou présence de l'IA) reste autorisé comme une lecture (Access.Write=false), décision de l'hôte Citadelle : la présence ne modifie pas le document. Aucun tag de version loffice (v0.12.0…) ne doit être posé ni publié sans l'accord transmis par sys:main/orchestra. — _orchestra_
 
 ### opc/strict.go
-- **m36** loffice opc : dans un paquet OOXML Strict (Package.Strict()), Read rend chaque partie XML traduite en Transitional (espaces de noms, types de relations, pourcentages DrawingML « 75% » → 75000), et Set/Add retraduisent en Strict. Les lecteurs et writers des formats ne voient donc que du Transitional. Table et liste des attributs pourcentage : opc/strict.go. — _ag1, t7_
-- **m154** loffice opc/strict.go : la traduction Strict↔Transitional (Package.translate(contentType, data, toStrict bool)) passe par xmldom et ne touche que xmlns*, Type des Relationship, attributs uri et pourcentages DrawingML ; jamais le texte. Comparer e.Space avec l'URI du sens d'entrée (Strict à la lecture, Transitional à l'écriture), car Set sur xmlns ne met pas à jour Element.Space. — _ag6, t35_
+- **m36** opc : dans un paquet OOXML Strict (Package.Strict(), opc/strict.go), Read rend chaque partie XML traduite en Transitional (espaces de noms, types de relations, pourcentages DrawingML « 75% » → 75000) et Set/Add retraduisent en Strict ; les lecteurs et writers des formats ne voient donc que du Transitional. La traduction (Package.translate(contentType, data, toStrict bool)) passe par xmldom et ne touche que xmlns*, le Type des Relationship, les attributs uri et les pourcentages, jamais le texte ; comparer e.Space avec l'URI du sens d'entrée (Strict à la lecture, Transitional à l'écriture), car Set sur xmlns ne met pas à jour Element.Space. Table et liste des attributs pourcentage : opc/strict.go. — _ag1, t7_
 
 ### pptx/animation.go
 - **m211** Slide pptx : attribut JSON `animations` = liste ordonnée d'Effect {target (id du nœud forme), para{from,to}, class entr|emph|exit|path, preset, subtype, trigger click|with|after, delay, dur, xml}. xml présent = effet opaque (XML de confiance, seul le déclencheur s'applique). Les cibles sont des ids de nœuds ; l'écriture les convertit en cNvPr via writer.spids ; Check refuse ErrAnimation ; Follow retire les effets des formes supprimées avec pptx.without. — _ag2, t53_
@@ -245,6 +265,9 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m84** (à_revérifier) xlsx : la validation de données est le champ "valid" de la feuille (ex "lists", renommé en t16 ; xlsx/validation.go, dart/lib/src/excel/validation.dart) et la mise en forme conditionnelle le champ "cf" ; tous deux sont éditables, vérifiés par checkValidations/checkConditionals. Une règle dont le JSON est inchangé (priorité ignorée) garde son élément cfRule d'origine (cellIs, containsText, extLst x14 ; xlsx/writeconditional.go) ; seules les règles neuves reçoivent un cfRule et un <dxf> écrit par styleWriter.dxf. — _ag1, t16_
 - **m110** (à_revérifier) xlsx : writeValidations (xlsx/validation.go) ne retire que les éléments dataValidation que le modèle lit (eachValidation → ok) ; les non lus (type inconnu, formule manquante, etc.), dans dataValidations ou x14 extLst, restent dans le XML avec leur sqref décalé ou retiré par mover.sheet (moves.go) avant l'écriture. Le test TestValidationKept (rules_test.go) utilise rulesBookWith(t, listed, extended) pour en injecter. — _ag2, t40_
 
+### xlsx/writebook.go
+- **m253** xlsx/writebook.go : freePrefix choisit, pour l'espace de noms des relations, un préfixe que ni la racine ni les attributs des feuilles n'utilisent ; sinon la réécriture du classeur rendrait lisible une feuille conservée telle quelle dont le r:id n'est pas résolu. — _librarian_
+
 ### xlsx/xlsx.go
 - **m20** (à_revérifier) xlsx : l'attribut book "iterate" ({"count","delta"} ou absent) reflète calcPr iterate/iterateCount/iterateDelta, avec les valeurs par défaut d'Excel 100/0.001. L'attribut book "circular" ({sheetId:["A1"…]}) est dérivé : posé par NewCalc et Follow, l'éditeur s'en sert pour avertir. — _ag5, t5_
 
@@ -252,9 +275,6 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### agent/
 - **m3** (à_revérifier) Coédition IA dans loffice : l'IA est un participant de la salle du hub (paquet Go agent, en processus via un trame.Conn en mémoire), passe par le même Check que les humains, et écrit dans Word en suivi des modifications signé de son nom (lots atomiques avec aperçu CriticMarkup, UndoMine). Le serveur MCP est écrit à la main sans dépendance (http.Handler pour un hôte + cmd/loffice-mcp en stdio). Inspiré de WordCraft, Revise et Adeu ; pourquoi : réutiliser rebase, historique et UI d'acceptation existants. — _orchestra_
-
-### formula/eval.go
-- **m138** La borne mémoire de formula : maxCells ne limite que les tableaux construits d'après une taille demandée ou une zone clairsemée ; une zone au moins à moitié remplie (crowded) est admise quelle que soit sa taille, sa mémoire étant proportionnelle au classeur. — _ag4, t33_
 
 ## préférence
 
