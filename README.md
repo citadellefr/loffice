@@ -6,11 +6,11 @@ server and a Flutter client ([`dart`](dart)). MIT license.
 ## Mounting the MCP server
 
 The AI has no right of its own. `mcp.Config.Authorize` must check, on every
-request:
-
-- that the caller is a service the host authorized (`Access.Request`);
-- that `Access.User` may read `Access.Doc`, or edit it when `Access.Write` is
-  true, and has agreed to have the AI do it for them.
+request, that the caller is a service the host authorized (`Access.Request`).
+When the request names a user and a document, it must also check that
+`Access.User` may read `Access.Doc`, or edit it when `Access.Write` is true, and
+has agreed to have the AI do it for them. `initialize` and `tools/list` name
+neither.
 
 `Access.User` comes from the call: authenticating the service is what makes it
 trustworthy. `Config.List` must return only the documents that user may open,
