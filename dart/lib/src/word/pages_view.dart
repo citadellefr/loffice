@@ -12,6 +12,7 @@ import '../chrome/commands.dart';
 import '../chrome/link_card.dart';
 import '../chrome/strings.dart';
 import '../clipboard.dart';
+import '../text/edited_text.dart';
 import 'document.dart';
 import 'edits.dart';
 import 'layout.dart';
@@ -169,7 +170,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
       _session.select(null);
     } else {
       _session.select(DocSelection(flow, _selection.base, _selection.extent));
-      if (widget.focusNode.hasFocus) _input?.setEditingState(currentTextEditingValue);
+      if (widget.focusNode.hasFocus) _openInput();
       _restartBlink();
     }
     _commands.follow();
@@ -624,7 +625,10 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
       case LogicalKeyboardKey.tab:
         return _tab(flow);
     }
-    return false;
+    final typed = typedBeforeField(e);
+    if (typed == null) return false;
+    replace(flow, s.start, s.end, typed);
+    return true;
   }
 
   /// Tab: the next cell of a table, a level of a list at the start of a
@@ -846,13 +850,9 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
       _input!.setEditingState(currentTextEditingValue);
       return;
     }
-    _input =
-        TextInput.attach(
-            this,
-            const TextInputConfiguration(inputType: TextInputType.multiline, inputAction: TextInputAction.newline, enableDeltaModel: true, autocorrect: false, enableSuggestions: false),
-          )
-          ..setEditingState(currentTextEditingValue)
-          ..show();
+    _input = TextInput.attach(this, editedTextInput)
+      ..setEditingState(currentTextEditingValue)
+      ..show();
   }
 
   @override
@@ -983,6 +983,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
         final pagesView = Focus(
           focusNode: widget.focusNode,
           onKeyEvent: _key,
+          includeSemantics: false,
           child: MouseRegion(
             cursor: SystemMouseCursors.text,
             onExit: (_) => _cards.hide(),
@@ -1028,7 +1029,10 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
             ),
           ),
         );
-        return CommandsMenu(commands: _commands, child: pagesView);
+        return CommandsMenu(
+          commands: _commands,
+          child: EditedTextSemantics(client: _session.readOnly || _flow == null ? null : this, focusNode: widget.focusNode, label: widget.strings.documentText, child: pagesView),
+        );
       },
     );
   }

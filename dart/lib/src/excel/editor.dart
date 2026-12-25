@@ -18,6 +18,7 @@ import '../clipboard.dart';
 import '../fonts.dart';
 import '../pdf/canvas.dart' show PdfExport;
 import '../pdf/document.dart' show pdfName;
+import '../text/edited_text.dart';
 import 'chart_dialogs.dart';
 import 'chart_edits.dart';
 import 'charts.dart';
@@ -418,12 +419,7 @@ class _SpreadsheetEditorState extends State<SpreadsheetEditor> {
     switch (e.logicalKey) {
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
         if (alt) {
-          final v = _text.value;
-          final text = v.text.replaceRange(v.selection.start, v.selection.end, '\n');
-          _text.value = TextEditingValue(
-            text: text,
-            selection: TextSelection.collapsed(offset: v.selection.start + 1),
-          );
+          _typeInCell('\n');
           return KeyEventResult.handled;
         }
         _commitAndStep(shift ? -1 : 1, 0);
@@ -435,13 +431,26 @@ class _SpreadsheetEditorState extends State<SpreadsheetEditor> {
         _cancel();
         return KeyEventResult.handled;
     }
-    return KeyEventResult.ignored;
+    final typed = typedBeforeField(e);
+    if (typed == null) return KeyEventResult.ignored;
+    _typeInCell(typed);
+    return KeyEventResult.handled;
+  }
+
+  void _typeInCell(String typed) {
+    final v = _text.value;
+    _text.value = TextEditingValue(
+      text: v.text.replaceRange(v.selection.start, v.selection.end, typed),
+      selection: TextSelection.collapsed(offset: v.selection.start + typed.length),
+    );
   }
 
   // the keys of Excel on the grid
 
-  KeyEventResult _gridKey(FocusNode _, KeyEvent e) {
-    if (e is KeyUpEvent || _editing) return KeyEventResult.ignored;
+  KeyEventResult _gridKey(FocusNode node, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    // the field of the cell gets the focus at the next frame
+    if (_editing) return _editorKey(node, e);
     final keys = HardwareKeyboard.instance;
     final ctrl = keys.isControlPressed || keys.isMetaPressed;
     final shift = keys.isShiftPressed;
@@ -1526,6 +1535,7 @@ class _SpreadsheetEditorState extends State<SpreadsheetEditor> {
 
   Widget _formulaBar(BuildContext context) {
     final border = BorderSide(color: Theme.of(context).dividerColor);
+    final readOnly = _session.readOnly || _sheet?.grid == null;
     return Container(
       height: 30,
       decoration: BoxDecoration(border: Border(bottom: border)),
@@ -1550,15 +1560,20 @@ class _SpreadsheetEditorState extends State<SpreadsheetEditor> {
           Expanded(
             child: Focus(
               onKeyEvent: _editorKey,
-              child: TextField(
-                controller: _text,
-                focusNode: _barFocus,
-                readOnly: _session.readOnly || _sheet?.grid == null,
-                style: const TextStyle(fontSize: 13, fontFamily: 'Carlito'),
-                decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none, contentPadding: EdgeInsets.all(7)),
-                onTap: () {
-                  if (!_editing) _startEdit(bar: true);
-                },
+              child: ListenableBuilder(
+                listenable: _text,
+                // web pages show a read-only field as one that takes text
+                builder: (context, field) => Semantics(label: readOnly ? _text.text : null, excludeSemantics: readOnly, child: field),
+                child: TextField(
+                  controller: _text,
+                  focusNode: _barFocus,
+                  readOnly: readOnly,
+                  style: const TextStyle(fontSize: 13, fontFamily: 'Carlito'),
+                  decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none, contentPadding: EdgeInsets.all(7)),
+                  onTap: () {
+                    if (!_editing) _startEdit(bar: true);
+                  },
+                ),
               ),
             ),
           ),
