@@ -13,6 +13,7 @@ import '../chrome/comments_pane.dart' show authorColor;
 import '../chrome/link_card.dart';
 import '../chrome/strings.dart';
 import '../clipboard.dart';
+import '../text/edited_text.dart';
 import '../text/editing.dart';
 import '../text/text_frame.dart' show linkOf, linkProps;
 import 'comments.dart';
@@ -207,6 +208,7 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
 
   void _focusChanged() {
     if (!_focus.hasFocus) _commands.close();
+    if (mounted) setState(() {});
   }
 
   void _selectionChanged() {
@@ -958,7 +960,10 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
         }
         return true;
     }
-    return false;
+    final typed = typedBeforeField(e);
+    if (typed == null) return false;
+    _replace(shape, s.start, s.end, typed);
+    return true;
   }
 
   /// Selects the text of the cell after [cell], or before it; after the
@@ -1009,17 +1014,14 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
   // text input
 
   void _openInput() {
+    if (_session.readOnly) return;
     if (_input?.attached ?? false) {
       _input!.setEditingState(currentTextEditingValue);
       return;
     }
-    _input =
-        TextInput.attach(
-            this,
-            const TextInputConfiguration(inputType: TextInputType.multiline, inputAction: TextInputAction.newline, enableDeltaModel: true, autocorrect: false, enableSuggestions: false),
-          )
-          ..setEditingState(currentTextEditingValue)
-          ..show();
+    _input = TextInput.attach(this, editedTextInput)
+      ..setEditingState(currentTextEditingValue)
+      ..show();
   }
 
   @override
@@ -1149,6 +1151,7 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
         final canvas = Focus(
           focusNode: _focus,
           onKeyEvent: _key,
+          includeSemantics: false,
           child: Listener(
             onPointerDown: _down,
             onPointerMove: _move,
@@ -1161,7 +1164,10 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
             ),
           ),
         );
-        return CommandsMenu(commands: _commands, child: canvas);
+        return CommandsMenu(
+          commands: _commands,
+          child: EditedTextSemantics(client: _session.readOnly || _editingNode == null ? null : this, focusNode: _focus, label: widget.strings.textBox, child: canvas),
+        );
       },
     );
   }
