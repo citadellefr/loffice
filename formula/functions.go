@@ -37,22 +37,13 @@ func Known(name string) bool {
 	return functions[FunctionName(name)] != nil
 }
 
-// fn is a function of fixed arguments, each calculated first.
+// fn is a function of fixed arguments, each calculated first. Those which
+// are not single values are told in classes.
 func fn(min, max int, f func(c *Context, v []Value) Value) *function {
-	return tables(min, max, 0, 0, f)
-}
-
-// tables is fn for a function which takes as tables its arguments from the
-// first one to before end.
-func tables(min, max, first, end int, f func(c *Context, v []Value) Value) *function {
 	return &function{min: min, max: max, call: func(c *Context, args []Expr) Value {
 		v := make([]Value, len(args))
 		for i, a := range args {
-			if i >= first && i < end {
-				v[i] = c.whole(a)
-			} else {
-				v[i] = c.Eval(a)
-			}
+			v[i] = c.Eval(a)
 		}
 		return f(c, v)
 	}}

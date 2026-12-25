@@ -219,7 +219,7 @@ func byteFunction(name string, min, max int) *function {
 // sumOfPairs sums f over the pairs of numbers two arrays hold, leaving
 // out those whose number is missing in one.
 func sumOfPairs(f func(x, y float64) float64) *function {
-	return tables(2, 2, 0, 2, func(c *Context, v []Value) Value {
+	return fn(2, 2, func(c *Context, v []Value) Value {
 		x, y := c.pair(v[0], v[1])
 		if x.Rows != y.Rows || x.Cols != y.Cols {
 			return ErrNA

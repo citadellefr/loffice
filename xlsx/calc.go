@@ -134,7 +134,8 @@ func (c *Calc) rebuild() {
 // set gives the engine the formula of a cell, or takes it away. A formula
 // typed spills its result as Excel 365 does, as does one saved with the
 // metadata of dynamic arrays; others are array formulas when they fill an
-// area, or give a single value.
+// area, or ordinary ones, which take the cell on their row or column of a
+// range given for a single value.
 func (c *Calc) set(p formula.Pos, raw json.RawMessage, typed bool) {
 	var f cellFields
 	if raw != nil && bytes.Contains(raw, []byte(`"f":`)) {
@@ -814,7 +815,7 @@ func (f *follow) rebased(e ot.Edit, since []ot.Edit) {
 // that changed.
 func (f *follow) recalc(e ot.Edit, circles bool) {
 	c := f.c
-	var changed []formula.Pos
+	var changed, dynamic []formula.Pos
 	seen := map[formula.Pos]bool{}
 	c.filters = map[int]*formula.Area{}
 	// cells in column 0 are rows hidden or shown, row 0 all of a sheet's
@@ -832,6 +833,9 @@ func (f *follow) recalc(e ot.Edit, circles bool) {
 			var fields cellFields
 			if typed && json.Unmarshal(raw, &fields) == nil && formula.Stored(fields.F) != fields.F {
 				f.setCell(id, row, col, "f", formula.Stored(fields.F))
+			}
+			if typed && c.engine.Spill(p) != nil {
+				dynamic = append(dynamic, p)
 			}
 			// a dynamic formula taken away
 			if !bytes.Contains(raw, []byte(`"f":`)) && bytes.Contains(raw, []byte(`"cm":`)) {
@@ -896,10 +900,15 @@ func (f *follow) recalc(e ot.Edit, circles bool) {
 			}
 		}
 	}
-	for _, r := range c.engine.Recalc(changed) {
+	results := c.engine.Recalc(changed)
+	plain := map[formula.Pos]bool{}
+	for _, p := range dynamic {
+		plain[p] = f.mark(p)
+	}
+	for _, r := range results {
 		id := c.sheets[r.Sheet]
 		raw := c.tree.Node(id).Grid.Cell(r.Row, r.Col)
-		if r.Spill != nil {
+		if r.Spill != nil && !plain[r.Pos] {
 			f.setCell(id, r.Row, r.Col, "fa", r.Spill.String())
 			if !bytes.Contains(raw, []byte(`"cm":`)) {
 				f.setCell(id, r.Row, r.Col, "cm", dynamicArray)
@@ -926,6 +935,30 @@ func (f *follow) recalc(e ot.Edit, circles bool) {
 		}
 		f.setCell(id, r.Row, r.Col, "v", v)
 	}
+}
+
+// mark writes a formula typed that takes one cell as a dynamic one, as Excel
+// does, when it would give another value read as an ordinary formula, and
+// as an ordinary one otherwise, which it tells.
+func (f *follow) mark(p formula.Pos) (plain bool) {
+	c := f.c
+	if a := c.engine.Spill(p); a.R1 != a.R2 || a.C1 != a.C2 {
+		return false
+	}
+	id := c.sheets[p.Sheet]
+	var fields cellFields
+	_ = json.Unmarshal(c.tree.Node(id).Grid.Cell(p.Row, p.Col), &fields)
+	var cm, fa any
+	if c.engine.Crosses(p) {
+		cm, fa = dynamicArray, formula.CellName(p.Row, p.Col)
+	}
+	if (cm != nil) != (fields.CM > 0) {
+		f.setCell(id, p.Row, p.Col, "cm", cm)
+	}
+	if fa != nil && fa != fields.FA || fa == nil && fields.FA != "" {
+		f.setCell(id, p.Row, p.Col, "fa", fa)
+	}
+	return fa == nil
 }
 
 // dynamicArray is the metadata of the cells holding a dynamic array

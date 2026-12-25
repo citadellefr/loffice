@@ -215,6 +215,9 @@ func (e *Engine) set(p Pos, f string, array *Area, dynamic bool) {
 		return
 	}
 	cf := &cellFormula{pos: p, text: f, expr: e.bind(x, p.Sheet), array: array}
+	if !dynamic && array == nil {
+		cf.expr = ordinary(cf.expr)
+	}
 	if dynamic {
 		if array == nil || array.R1 != p.Row || array.C1 != p.Col {
 			one := spillArea(p, 1, 1)
@@ -1003,8 +1006,7 @@ func (e *Engine) eval(cf *cellFormula) {
 	cf.busy = true
 	e.stack = append(e.stack, cf)
 	c := &Context{Book: (*engineBook)(e), Sheet: p.Sheet, Row: p.Row, Col: p.Col, Locale: e.opt.Locale,
-		Now: e.opt.Now(), Rand: e.opt.Rand, Date1904: e.opt.Date1904,
-		implicit: !cf.dynamic && cf.array == nil}
+		Now: e.opt.Now(), Rand: e.opt.Rand, Date1904: e.opt.Date1904}
 	e.fill(cf, c, c.Eval(cf.expr))
 	e.stack = e.stack[:len(e.stack)-1]
 	cf.busy, cf.done = false, true
