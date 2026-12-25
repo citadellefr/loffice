@@ -18,10 +18,15 @@ import (
 //	a  a range or an array, and nothing beneath it is crossed
 //	V  as v, but crossed even within an a
 //	R  as r, but what is beneath is crossed even within an a
+//	t  a single value or an array, but a range of several cells, never
+//	   crossed, is #VALUE!: so do functions of the Analysis ToolPak
 //
 // The last letter stands for the arguments after it, or the letters in
 // parentheses for each pair. A function which is not there takes single
 // values.
+//
+// The functions of byValue give one result for each value of their v, V and
+// t arguments.
 //
 // They are the token classes the file format keeps, V, R and A, as "Microsoft
 // Excel File Format" of OpenOffice.org gives them (chapters "Token Classes"
@@ -71,7 +76,7 @@ var classes = map[string]string{
 
 	"ROW": "r", "COLUMN": "r", "ROWS": "r", "COLUMNS": "r", "AREAS": "r", "SHEET": "r", "SHEETS": "r",
 	"FORMULATEXT": "r", "ISFORMULA": "r", "ISREF": "r", "CELL": "vr", "N": "r", "T": "r",
-	"ISEVEN": "r", "ISODD": "r", "SINGLE": "r", "ANCHORARRAY": "r",
+	"ISEVEN": "t", "ISODD": "t", "SINGLE": "r", "ANCHORARRAY": "r",
 	"CONCAT": "r", "TEXTJOIN": "rvr", "ARRAYTOTEXT": "rv", "TEXTBEFORE": "vrv", "TEXTAFTER": "vrv",
 
 	"LET": "r", "LAMBDA": "r", "ISOMITTED": "r",
@@ -278,6 +283,8 @@ func (r *reading) call(x callExpr, forced bool) (Expr, kind) {
 				if n, ok := x.args[max(i-1, 0)].(nameExpr); ok && x.name == "LET" && i%2 != 0 && r.names != nil {
 					r.names[strings.ToUpper(n.name)] = given
 				}
+			case c == 't' && given == array:
+				k = array
 			case defined, choosing[x.name] && (x.name != "XLOOKUP" || i > 1):
 				k = max(k, given)
 			}

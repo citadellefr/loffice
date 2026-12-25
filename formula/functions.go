@@ -2,6 +2,7 @@ package formula
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -10,6 +11,10 @@ import (
 type function struct {
 	min, max int // arguments; max -1 for as many as Excel takes
 	call     func(c *Context, args []Expr) Value
+	// prepare, set instead of call, is given all the arguments, then what it
+	// returns is called for each value of those taken value by value: see
+	// byValue.
+	prepare func(c *Context, v []Value) func(v []Value) Value
 	// volatile functions give another value each time: the engine
 	// calculates them, and what depends on them, after every change.
 	volatile bool
@@ -22,6 +27,12 @@ var functions = map[string]*function{}
 
 func add(fs map[string]*function) {
 	for name, f := range fs {
+		if f.prepare != nil {
+			f.call = func(c *Context, args []Expr) Value {
+				v := c.evalAll(args)
+				return c.spread(name, v, f.prepare(c, v))
+			}
+		}
 		functions[name] = f
 	}
 }
@@ -41,12 +52,71 @@ func Known(name string) bool {
 // are not single values are told in classes.
 func fn(min, max int, f func(c *Context, v []Value) Value) *function {
 	return &function{min: min, max: max, call: func(c *Context, args []Expr) Value {
-		v := make([]Value, len(args))
-		for i, a := range args {
-			v[i] = c.Eval(a)
-		}
-		return f(c, v)
+		return f(c, c.evalAll(args))
 	}}
+}
+
+func (c *Context) evalAll(args []Expr) []Value {
+	v := make([]Value, len(args))
+	for i, a := range args {
+		v[i] = c.Eval(a)
+	}
+	return v
+}
+
+// byValue is a function giving one result for each value of the arguments
+// it takes as single values: those of class v, V or t in classes, which is
+// all there is to declare. f is given single values there, and the other
+// arguments as they are, ranges and arrays whole.
+//
+// A function with much to do once for all its results, such as reading its
+// ranges, sets prepare itself, as ifs does.
+func byValue(min, max int, f func(c *Context, v []Value) Value) *function {
+	return &function{min: min, max: max, prepare: func(c *Context, _ []Value) func(v []Value) Value {
+		return func(v []Value) Value { return f(c, v) }
+	}}
+}
+
+// spread applies f to the arguments v of a function, for each value of those
+// it takes as single values, combined as zip does. Without an array among
+// them, f is called once and its result given as it is.
+func (c *Context) spread(name string, v []Value, f func(v []Value) Value) Value {
+	var at []int
+	var vs []Value
+	alone := true
+	for i, x := range v {
+		switch class(name, i, len(v)) {
+		case 't':
+			if x.Type == TypeRange && !singleCell(x) {
+				return ErrValue
+			}
+		case 'v', 'V':
+		default:
+			continue
+		}
+		at, vs, alone = append(at, i), append(vs, x), alone && isAlone(x)
+	}
+	given := slices.Clone(v)
+	call := func(vs []Value) Value {
+		for k, i := range at {
+			given[i] = vs[k]
+		}
+		return f(given)
+	}
+	if !alone {
+		return c.combinePast(vs, func(vs []Value, past bool) Value {
+			if past {
+				return ErrNA // f could take it as a value: COUNTIF counts errors
+			}
+			return c.write(c.scalar(call(vs)))
+		})
+	}
+	for k, x := range vs {
+		if vs[k] = c.deref(x); x.Type == TypeLambda {
+			vs[k] = ErrCalc
+		}
+	}
+	return call(vs)
 }
 
 // structural marks a function to calculate again when the sheets change.
@@ -261,7 +331,7 @@ func wildcardPattern(s string) string {
 }
 
 // match tells whether a value meets the criterion.
-func (cr *criterion) match(v Value) bool {
+func (cr *criterion) match(v *Value) bool {
 	switch {
 	case cr.err != "":
 		is := v.Type == TypeError && v.Str == cr.err

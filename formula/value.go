@@ -51,6 +51,14 @@ func (t *Table) At(i, j int) Value {
 	return t.Cells[min(i, t.held()-1)*t.Cols+j]
 }
 
+// index is where Cells holds the value of the i-th cell, row by row.
+func (t *Table) index(i int) int {
+	if n := len(t.Cells); i >= n {
+		return n - t.Cols + i%t.Cols
+	}
+	return i
+}
+
 // held is the number of rows Cells holds.
 func (t *Table) held() int {
 	return len(t.Cells) / t.Cols

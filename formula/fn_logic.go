@@ -407,20 +407,14 @@ func is(f func(c *Context, v Value) bool) *function {
 // an array, which +A1:A3 makes of one:
 // https://techcommunity.microsoft.com/discussions/excelgeneral/possible-bug-iseven-and-isodd-give-value-error-with-dynamic-array-parameter/1371714
 func parity(want int) *function {
-	return &function{min: 1, max: 1, call: func(c *Context, args []Expr) Value {
-		v := c.Eval(args[0])
-		if v.Type == TypeRange && !singleCell(v) {
-			return ErrValue
+	return byValue(1, 1, func(c *Context, v []Value) Value {
+		if v[0].Type == TypeBlank {
+			return Boolean(want == 0)
 		}
-		return c.mapValues(v, func(x Value) Value {
-			if x.Type == TypeBlank {
-				return Boolean(want == 0)
-			}
-			n, err := c.number(x)
-			if err != nil {
-				return *err
-			}
-			return Boolean(int64(math.Abs(math.Trunc(n)))%2 == int64(want))
-		})
-	}}
+		n, err := c.number(v[0])
+		if err != nil {
+			return *err
+		}
+		return Boolean(int64(math.Abs(math.Trunc(n)))%2 == int64(want))
+	})
 }

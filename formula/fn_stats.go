@@ -73,56 +73,16 @@ func init() {
 			})
 			return Num(float64(total))
 		}},
-		"COUNTIF": {min: 2, max: 2, call: func(c *Context, args []Expr) Value {
-			n := 0
-			blanks, err := c.ifOne(args[:2], func(Value) { n++ })
-			if err != nil {
-				return *err
-			}
-			return Num(float64(n + blanks))
-		}},
-		"COUNTIFS": {min: 2, max: 254, call: func(c *Context, args []Expr) Value {
-			n := 0
-			blanks, err := c.ifs(args, false, func(Value) { n++ })
-			if err != nil {
-				return *err
-			}
-			return Num(float64(n + blanks))
-		}},
-		"AVERAGEIF": {min: 2, max: 3, call: func(c *Context, args []Expr) Value {
-			sum, n := 0.0, 0
-			if _, err := c.ifOne(args, func(v Value) {
-				if v.Type == TypeNumber {
-					sum, n = sum+v.Num, n+1
-				}
-			}); err != nil {
-				return *err
-			}
-			if n == 0 {
-				return ErrDiv0
-			}
-			return Num(sum / float64(n))
-		}},
-		"AVERAGEIFS": {min: 3, max: 255, call: func(c *Context, args []Expr) Value {
-			sum, n := 0.0, 0
-			if _, err := c.ifs(args, true, func(v Value) {
-				if v.Type == TypeNumber {
-					sum, n = sum+v.Num, n+1
-				}
-			}); err != nil {
-				return *err
-			}
-			if n == 0 {
-				return ErrDiv0
-			}
-			return Num(sum / float64(n))
-		}},
-		"MAXIFS": extremeIfs(math.Max),
-		"MINIFS": extremeIfs(math.Min),
-		"MAX":    extreme(math.Max, false),
-		"MIN":    extreme(math.Min, false),
-		"MAXA":   extreme(math.Max, true),
-		"MINA":   extreme(math.Min, true),
+		"COUNTIF":    ifs(2, 2, noSum, countOf),
+		"COUNTIFS":   ifs(2, 254, noSum, countOf),
+		"AVERAGEIF":  ifs(2, 3, sumLast, averageOf),
+		"AVERAGEIFS": ifs(3, 255, sumFirst, averageOf),
+		"MAXIFS":     ifs(3, 255, sumFirst, extremeOf(math.Max)),
+		"MINIFS":     ifs(3, 255, sumFirst, extremeOf(math.Min)),
+		"MAX":        extreme(math.Max, false),
+		"MIN":        extreme(math.Min, false),
+		"MAXA":       extreme(math.Max, true),
+		"MINA":       extreme(math.Min, true),
 		"MEDIAN": {min: 1, max: 255, call: func(c *Context, args []Expr) Value {
 			xs, err := c.numberList(args)
 			if err != nil {
@@ -332,147 +292,6 @@ func extreme(f func(a, b float64) float64, a bool) *function {
 		}
 		return Num(m)
 	}}
-}
-
-func extremeIfs(f func(a, b float64) float64) *function {
-	return &function{min: 3, max: 255, call: func(c *Context, args []Expr) Value {
-		m, any := 0.0, false
-		if _, err := c.ifs(args, true, func(v Value) {
-			if v.Type != TypeNumber {
-				return
-			}
-			if !any {
-				m, any = v.Num, true
-			} else {
-				m = f(m, v.Num)
-			}
-		}); err != nil {
-			return *err
-		}
-		return Num(m)
-	}}
-}
-
-// ifOne is COUNTIF and SUMIF: f is given the values of the sum range, or
-// of the range, where the range meets the criterion. The blank cells past
-// those a sheet holds are not given, but counted when they meet it.
-func (c *Context) ifOne(args []Expr, f func(Value)) (int, *Value) {
-	r := c.Eval(args[0])
-	if r.Type != TypeRange || len(r.Refs) != 1 {
-		return 0, &ErrValue
-	}
-	cr := c.criterion(c.Eval(args[1]))
-	area := r.Refs[0]
-	target := area
-	if len(args) > 2 {
-		s := c.Eval(args[2])
-		if s.Type != TypeRange || len(s.Refs) != 1 {
-			return 0, &ErrValue
-		}
-		// the sum range takes the shape of the range, from its first cell
-		t := s.Refs[0]
-		target = Area3{t.Sheet, Area{R1: t.R1, C1: t.C1, R2: t.R1 + area.R2 - area.R1, C2: t.C1 + area.C2 - area.C1}}
-	}
-	tables, err := c.tables([]Area3{area, target})
-	if err != nil {
-		return 0, err
-	}
-	t := tables[0]
-	for i := range t.Rows * t.Cols {
-		if cr.match(t.At(i/t.Cols, i%t.Cols)) {
-			f(tables[1].At(i/t.Cols, i%t.Cols))
-		}
-	}
-	return blanksPast(area, t, cr.match(Value{})), nil
-}
-
-// blanksPast counts the cells of an area past those of its table, all
-// blank, when blanks count.
-func blanksPast(a Area3, t *Table, count bool) int {
-	if !count {
-		return 0
-	}
-	return (a.R2-a.R1+1)*(a.C2-a.C1+1) - t.Rows*t.Cols
-}
-
-// ifs is COUNTIFS and SUMIFS, whose arguments are a range f is given the
-// values of when sum is set, then ranges and their criteria.
-func (c *Context) ifs(args []Expr, sum bool, f func(Value)) (int, *Value) {
-	var areas []Area3
-	var crits []criterion
-	rest := args
-	if sum {
-		rest = args[1:]
-	}
-	if len(rest)%2 != 0 {
-		return 0, &ErrValue
-	}
-	if sum {
-		s := c.Eval(args[0])
-		if s.Type != TypeRange || len(s.Refs) != 1 {
-			return 0, &ErrValue
-		}
-		areas = append(areas, s.Refs[0])
-	}
-	for i := 0; i < len(rest); i += 2 {
-		r := c.Eval(rest[i])
-		if r.Type != TypeRange || len(r.Refs) != 1 {
-			return 0, &ErrValue
-		}
-		areas = append(areas, r.Refs[0])
-		crits = append(crits, c.criterion(c.Eval(rest[i+1])))
-	}
-	for _, a := range areas[1:] {
-		if a.R2-a.R1 != areas[0].R2-areas[0].R1 || a.C2-a.C1 != areas[0].C2-areas[0].C1 {
-			return 0, &ErrValue
-		}
-	}
-	tables, err := c.tables(areas)
-	if err != nil {
-		return 0, err
-	}
-	first := 0
-	if sum {
-		first = 1
-	}
-	blank := true
-	t := tables[0]
-cells:
-	for i := range t.Rows * t.Cols {
-		r, k := i/t.Cols, i%t.Cols
-		for j, cr := range crits {
-			if !cr.match(tables[first+j].At(r, k)) {
-				continue cells
-			}
-		}
-		f(t.At(r, k))
-	}
-	for _, cr := range crits {
-		blank = blank && cr.match(Value{})
-	}
-	return blanksPast(areas[0], tables[0], blank), nil
-}
-
-// tables are the values of areas of the same shape, bounded alike by the
-// cells their sheets hold, to be read by At.
-func (c *Context) tables(areas []Area3) ([]*Table, *Value) {
-	rows, cols := 0, 0
-	for _, a := range areas {
-		r, k := c.Book.Size(a.Sheet)
-		rows, cols = max(rows, r-a.R1+1), max(cols, k-a.C1+1)
-	}
-	rows = min(max(rows, 1), areas[0].R2-areas[0].R1+1)
-	cols = min(max(cols, 1), areas[0].C2-areas[0].C1+1)
-	out := make([]*Table, len(areas))
-	for i, a := range areas {
-		a.R2, a.C2 = a.R1+rows-1, a.C1+cols-1
-		a.Rows, a.Cols = false, false
-		out[i] = c.table(a)
-		if out[i].Rows != rows || out[i].Cols != cols {
-			return nil, &ErrNum
-		}
-	}
-	return out, nil
 }
 
 func mode() *function {

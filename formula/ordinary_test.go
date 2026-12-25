@@ -167,6 +167,10 @@ func TestCrosses(t *testing.T) {
 		"COUNTIF(A1:A5,A1)&TEXT(B1,\"0\")":   false,
 		"@A1:A5+1":                           false,
 		"SCALE(2)+FACT(A1)":                  false,
+		"ISEVEN({1,2})":                      true,
+		"ISEVEN(A1)":                         false,
+		"COUNTIF(A1:A5,{1,2})":               true,
+		"SUM(COUNTIF(A1:A5,{1,2}))":          false,
 		"SCALE(A1:A5)":                       true,
 		"TIMES(2)":                           true,
 		"LAMBDA(x,x+A2)(1)":                  false,
@@ -184,7 +188,7 @@ func TestCrosses(t *testing.T) {
 
 // Every function classes names is one the engine has.
 func TestClasses(t *testing.T) {
-	valid := regexp.MustCompile(`^[vraVR]*(\([vr]{2}\))?$`)
+	valid := regexp.MustCompile(`^[vraVRt]*(\([vr]{2}\))?$`)
 	for name, c := range classes {
 		if functions[name] == nil || c == "" || !valid.MatchString(c) {
 			t.Errorf("%s: %q", name, c)
