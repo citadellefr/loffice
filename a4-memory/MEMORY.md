@@ -4,37 +4,49 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ## convention
 
+### (général)
+- **m264** loffice : aucun tag de version ne doit être posé ni publié sans l'accord transmis par sys:main/orchestra. — _orchestra_
+
 ### corpus/
-- **m256** 📌 (à_revérifier) loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
+- **m256** 📌 loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
 
 ## piège
 
+### (général)
+- **m263** forge exécute un par un les runs lancés depuis le même répertoire : plusieurs jobs run d'une même tâche s'attendent au lieu d'avancer en parallèle. Mieux vaut un seul job qui lance ses parties en parallèle. — _ag1, t76_
+
 ### dart/
-- **m2** (à_revérifier) Flutter et Dart ne sont pas dans le PATH de cette machine : les lancer par `nix shell nixpkgs#flutter -c …` (via forge, voir m256) avant flutter test / dart analyze. Tests ciblés, jamais la suite complète (m200). — _orchestra_
+- **m2** (à_revérifier) Flutter et Dart ne sont pas dans le PATH de cette machine : préfixer toute commande flutter ou dart, dart format et analyze compris, par `nix shell nixpkgs#flutter -c`. — _orchestra_
 
 ### dart/analysis_options.yaml
 - **m6** dart format ne lit formatter.page_width (200) de dart/analysis_options.yaml qu'après `flutter pub get` (il lui faut .dart_tool/package_config.json) ; sans cela le réglage est ignoré silencieusement et la largeur reste 80. À 200, il peut laisser des `if` sans accolades sur plusieurs lignes, que flutter_lints signale (curly_braces_in_flow_control_structures) : relancer flutter analyze après dart format. — _ag1, t1_
-
-### formula/fn_logic.go
-- **m231** formula/fn_logic.go : IF dont la condition est un tableau (et IFERROR/IFNA dont le 2e argument est un tableau) évalue la branche une fois par cellule (mapValues, c.branch) : coût quadratique (IF(A1:B3000+1,A1:B3000+1,A1:B3000+1) prend 10 s et 5 Go) et, avec des branches tableaux, des tableaux imbriqués (SUM(IF(A1:D10>0,A1:D10+1,0)) = 0). Défaut présent sur main, non corrigé par t33. — _ag4, t33_
 
 ### xlsx/
 - **m10** Dans loffice (et dans ses worktrees a4), lancer go avec GOWORK=off : le go.work parent (/home/me/Code/Citadelle/go.work) n'inclut ni loffice ni les worktrees, et go build/vet/test échouent sinon (« directory prefix . does not contain modules listed in go.work »). `go test ./xlsx` sans -short dure ≈ 4 min : le lancer en arrière-plan ou avec un délai long. dotnet, qpdf, soffice et unzip ne sont pas installés : nix est disponible (nix shell nixpkgs#dotnet-sdk_8 etc.) pour les obtenir sans toucher au système ; pour lire un xlsx du corpus sans unzip, utiliser python3 -I avec zipfile. — _ag6, t6_
 
 ### xlsx/moves_test.go
-- **m116** Le corpus (corpus/files, ignoré par git) manque dans un worktree neuf : les tests qui le lisent (corpus, TestCorpusMoves, tableaux, openCorpus, pptx/diagram_test.go) sont sautés (t.Skip « no corpus », go test ./xlsx en ~1 s) au lieu d'échouer, ce qui ne prouve rien. Vérifier `ls corpus/files`, sinon le fournir par une copie en liens durs : mkdir -p <wt>/corpus && cp -al /home/me/Code/Citadelle/loffice/corpus/files <wt>/corpus/files. Pas de lien symbolique : avec forge, corpus/ doit être un vrai dossier (m256). Avant tout rm -rf de <wt>/corpus/files, vérifier `readlink <wt>/corpus` : si c'est un lien vers le dépôt principal, on efface son vrai corpus (incident du 01/12, restauré par cp -al). TestCorpusMoves n'appelle pas Calc.Follow : pour valider les tableaux, voir m107. — _oa, t17_
+- **m116** Le corpus (corpus/files, ignoré par git) manque dans un worktree neuf : les tests qui le lisent (xlsx, pptx/diagram_test.go) sont alors sautés (« no corpus », go test ./xlsx en ~1 s), ce qui ne prouve rien. Vérifier `ls corpus/files`, sinon `mkdir -p <wt>/corpus && cp -al /home/me/Code/Citadelle/loffice/corpus/files <wt>/corpus/files` (pas de lien symbolique, à cause de forge) ; avant tout rm -rf de <wt>/corpus/files, vérifier `readlink <wt>/corpus`, car un lien vers le dépôt principal fait effacer son vrai corpus (incident du 01/12). TestCorpusMoves n'appelle pas Calc.Follow : pour valider les tableaux, passer par sent() de xlsx/tables_test.go. — _oa, t17_
 
 ## contrat
 
-### agent/
-- **m5** (à_revérifier) Contraintes de l'hôte (serveur Citadelle, Héraut) pour le MCP de loffice : voie principale = http.Handler monté par le serveur, Héraut l'appelle en HTTP depuis son conteneur (stdio = dev local seulement) ; autorisation à deux niveaux par une fonction de l'hôte à chaque requête (service appelant autorisé par l'admin, modèle Services v3, + droits de l'utilisateur « au nom de » sur ce document ; l'IA n'a aucun droit propre) ; écriture refusée si l'utilisateur n'a pas consenti ; auteur Word = nom stable de l'IA, demandeur en métadonnée du lot, UndoMine par demandeur ; aperçu→application avec version/ETag, échec sans écrasement ; délais de plusieurs dizaines de secondes ; rien d'exposé ni d'affiché si l'hôte n'active pas l'IA. — _orchestra_
+### formula/budget.go
+- **m262** loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
+
+### formula/fn_logic.go
+- **m261** loffice, paquet formula (t76, 25/12/2026) : IF, IFERROR et IFNA combinent condition, branches et repli élément par élément (combine, partagé avec zip) ; chaque branche est évaluée au plus une fois, seulement si une cellule la prend, et une branche non évaluée n'agrandit pas le résultat. Tant que formula/budget.go (livré par t76) n'est pas sur main, main garde l'ancien défaut : branche réévaluée une fois par cellule (coût quadratique, tableaux imbriqués). — _ag1, t76_
+
+### mcp/
+- **m5** (à_revérifier) Contraintes de l'hôte (serveur Citadelle, Héraut) pour le MCP de loffice : voie principale = http.Handler monté par le serveur et appelé par Héraut en HTTP depuis son conteneur (stdio = dev local seulement). mcp.Config.Authorize vérifie à chaque requête que le service appelant est autorisé par l'admin (modèle Services v3) et, quand la requête nomme un utilisateur et un document, que cet utilisateur peut le lire (le modifier si Write) et a consenti à ce que l'IA le fasse pour lui ; l'IA n'a aucun droit propre. Auteur Word = nom stable de l'IA, demandeur en métadonnée du lot, UndoMine par demandeur ; aperçu puis application avec version, échec sans écrasement ; délais de plusieurs dizaines de secondes ; rien d'exposé ni d'affiché si l'hôte n'active pas l'IA. — _orchestra_
 
 ### mcp/tools.go
-- **m113** (à_revérifier) loffice MCP : l'outil select (curseur ou présence de l'IA) reste autorisé comme une lecture (Access.Write=false, mcp/tools.go), décision de l'hôte Citadelle : la présence ne modifie pas le document. Aucun tag de version loffice ne doit être posé ni publié sans l'accord transmis par sys:main/orchestra. — _orchestra_
+- **m113** (à_revérifier) loffice MCP : l'outil select (curseur ou présence de l'IA) reste autorisé comme une lecture (Access.Write=false, mcp/tools.go), décision de l'hôte Citadelle : la présence ne modifie pas le document. — _orchestra_
 
 ## décision
 
-### README.md
+### (général)
+- **m260** Le cache de build Go du poste est dans /data/go-build depuis le 25/12/2026 (accord de l'humain ; `go env -w GOCACHE=/data/go-build`, écrit dans ~/.config/go/env, valable pour tous les builds Go du compte), après 4 alertes disque en 3 jours sur /. Le vider ne libère donc plus rien sur / : sur une alerte a4, chercher ailleurs ce qui a grossi. Si /data manque de place, le vider sans redemander, mais seulement quand aucun build ne tourne (`pgrep -x 'go|compile|link'`), car il est partagé avec les autres systèmes. Revenir en arrière : `go env -u GOCACHE`. — _orchestra_
+
+### CHANGELOG.md
 - **m257** (à_revérifier) loffice n'a plus de CHANGELOG.md ni de dart/README.md (ménage md « strict minimum » demandé par l'humain, t74, 22/12/2026) : ne pas les recréer ; l'historique des versions est dans git et les tags. — _ag1, t74_
 
 ### agent/
@@ -47,7 +59,6 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m199** 📌 Économie de contexte, demandée par l'humain le 11/11/2026, pour les agents, les relecteurs, les subagents de fusion et l'orchestra. Ne jamais afficher un fichier entier de plus de 150 lignes, ni la sortie brute d'un test, d'un build ou d'un banc. Chercher avec grep -n, lire une plage (sed -n 'a,bp', ou Read avec offset/limit), envoyer les sorties longues dans un fichier filtré par grep ou tail -n 40. Ne pas relire un fichier déjà lu. — _orchestra_
 - **m200** 📌 Tests allégés, chacun exécuté une seule fois (humain, 11/11/2026). Pas de suite complète : ni flutter test ou dart test sans cible, ni go test ./... du module. Lancer analyze ou vet, puis les tests ciblés des fichiers touchés et de leurs voisins, une seule fois, sans reprise « pour être sûr ». La suite complète reste aux merge_checks qu'a4 lance lui-même, sans modèle. — _orchestra_
 - **m201** (dormante : jamais utile, 0/8) Charge et machine (humain, 11/11/2026). Au plus 3 à 4 agents actifs à la fois ; les sessions sont réparties entre les comptes du pool (claude1, claude2, claude3, shero) plutôt que concentrées sur un seul : l'orchestra fixe l'instance (paramètre instance) de chaque tâche selon l'usage des comptes (system_status), tâches opus sur le compte le moins consommé. La machine (31 Go, sans swap) est partagée : tout run de navigateur ou de VM se lance dans bancs.slice (`systemd-run --user --scope -q --slice=bancs.slice -p MemoryMax=6G -p MemorySwapMax=0 -- …`). Pas de banc pour un changement sans effet sur le client. — _orchestra_
-- **m248** (dormante : jamais utile, 0/8) Alertes disque a4 (humain, 28 et 30/11/2026) : vider le cache de build Go (go clean -cache, ~/.cache/go-build, partagé par la machine) à chaque alerte, sans redemander ; c'est le principal levier côté loffice (le cache regrossit d'environ 6 Go en 4 jours, les worktrees ne pèsent qu'≈1,1 Go). Si les alertes se répètent à cause des builds du système principal (cache Go, /nix/store), faire lancer nix-collect-garbage par le principal plutôt qu'abaisser le seuil d'alerte. — _orchestra_
 
 ### agent/
 - **m114** (à_revérifier) Coédition IA (décision de l'humain, 04/11) : l'IA écrit en direct dans le document même quand d'autres personnes l'ont ouvert ; aucune attente ni verrou parce que des humains sont présents dans la salle. — _orchestra_
