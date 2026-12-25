@@ -560,6 +560,9 @@ func (c *Context) xlookupEach(lookup, ret *Table, byRow bool, find func(Value) V
 	if column && h != 1 || line && w != 1 || !column && !line && h*w != 1 {
 		return ErrValue
 	}
+	if !c.room(h * w * len(lookup.Cells)) {
+		return ErrNum
+	}
 	parts := make([][]Value, len(lookup.Cells))
 	for i, x := range lookup.Cells {
 		r := c.array(find(x))

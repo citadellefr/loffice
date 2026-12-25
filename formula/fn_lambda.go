@@ -64,6 +64,8 @@ func (c *Context) call(l *lambda, values []Value, omitted []bool) Value {
 	if c.calls >= maxCalls {
 		return ErrNum
 	}
+	c.made += callCells
+	c.hold(0)
 	vars := l.vars
 	for i, p := range l.params {
 		vars = &variable{name: p, value: values[i], omitted: omitted != nil && omitted[i], next: vars}
@@ -96,8 +98,17 @@ func (c *Context) lambdaOf(arg Expr, n int) (*lambda, *Value) {
 	return v.fn, nil
 }
 
-// element is what a LAMBDA gives for an element of an array: a single
-// value, #CALC! for more, since arrays do not nest.
+// apply is the element a LAMBDA gives for values: the arrays it made on
+// the way are free.
+func (c *Context) apply(l *lambda, values []Value) Value {
+	held := c.held
+	v := c.write(c.element(c.call(l, values, nil)))
+	c.held = held
+	return v
+}
+
+// element is a value as an element of an array: a single value, #CALC!
+// for more, since arrays do not nest.
 func (c *Context) element(v Value) Value {
 	switch v.Type {
 	case TypeArray:
@@ -136,10 +147,18 @@ func (c *Context) scan(args []Expr, all bool) Value {
 	if all {
 		out = &Table{Rows: t.Rows, Cols: t.Cols, Cells: make([]Value, len(t.Cells))}
 	}
+	held := c.held
 	for i, x := range t.Cells {
 		acc = c.call(l, []Value{acc, x}, nil)
+		// The accumulator before is free.
+		if acc.Type != TypeLambda {
+			c.held = held
+		}
+		if acc.Type == TypeArray {
+			c.held += len(acc.Arr.Cells)
+		}
 		if all {
-			out.Cells[i] = c.element(acc)
+			out.Cells[i] = c.write(c.element(acc))
 		}
 	}
 	if all {
@@ -221,7 +240,7 @@ func (c *Context) lines(args []Expr, rows bool) Value {
 	}
 	cells := make([]Value, n)
 	for i := range cells {
-		cells[i] = c.element(c.call(l, []Value{o.line(i, rows)}, nil))
+		cells[i] = c.apply(l, []Value{o.line(i, rows)})
 	}
 	if rows {
 		return Value{Type: TypeArray, Arr: &Table{Rows: n, Cols: 1, Cells: cells}}
@@ -282,7 +301,7 @@ func init() {
 				operands[i] = c.operand(c.Eval(a))
 				rows, cols = max(rows, operands[i].rows), max(cols, operands[i].cols)
 			}
-			if rows*cols > maxCells {
+			if c.exceeds(rows*cols, maxCells) {
 				return ErrNum
 			}
 			out := &Table{Rows: rows, Cols: cols, Cells: make([]Value, rows*cols)}
@@ -292,7 +311,7 @@ func init() {
 					for k, o := range operands {
 						values[k] = o.at(i, j)
 					}
-					out.Cells[i*cols+j] = c.element(c.call(l, values, nil))
+					out.Cells[i*cols+j] = c.apply(l, values)
 				}
 			}
 			return Value{Type: TypeArray, Arr: out}
@@ -327,13 +346,14 @@ func init() {
 				return ErrValue
 			}
 			if rows*cols > maxCells {
+				c.exceed()
 				return ErrNum
 			}
 			r, k := int(rows), int(cols)
 			out := &Table{Rows: r, Cols: k, Cells: make([]Value, r*k)}
 			for i := range r {
 				for j := range k {
-					out.Cells[i*k+j] = c.element(c.call(l, []Value{Num(float64(i + 1)), Num(float64(j + 1))}, nil))
+					out.Cells[i*k+j] = c.apply(l, []Value{Num(float64(i + 1)), Num(float64(j + 1))})
 				}
 			}
 			return Value{Type: TypeArray, Arr: out}

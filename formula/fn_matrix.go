@@ -19,6 +19,9 @@ func init() {
 			if a.cols != b.rows {
 				return ErrValue
 			}
+			if !c.room(a.rows * b.cols) {
+				return ErrNum
+			}
 			out := newMatrix(a.rows, b.cols)
 			for i := range a.rows {
 				for j := range b.cols {
@@ -62,8 +65,12 @@ func init() {
 				return *err
 			}
 			n = math.Trunc(n)
-			if n < 1 || n*n > maxCells {
+			if n < 1 {
 				return ErrValue
+			}
+			if n*n > maxCells {
+				c.exceed()
+				return ErrNum
 			}
 			m := newMatrix(int(n), int(n))
 			for i := range m.rows {

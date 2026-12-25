@@ -91,13 +91,13 @@ func measure(t *testing.T, b Book, f string) (Value, time.Duration, uint64) {
 func TestHugeArrays(t *testing.T) {
 	b := smallBook()
 	for _, tc := range []struct{ f, want string }{
-		{"MUNIT(100000)", "#VALUE!"},
+		{"MUNIT(100000)", "#NUM!"},
 		{"SEQUENCE(100000,100000)", "#NUM!"},
 		{"MAKEARRAY(100000,100000,LAMBDA(r,c,r))", "#NUM!"},
-		{"SUM(MUNIT(100000))", "#VALUE!"},
+		{"SUM(MUNIT(100000))", "#NUM!"},
 		{"A1:XFD1048576*1", "#NUM!"},
 		{"SUM(A1:XFD1048576*1)", "#NUM!"},
-		{"COUNT(A1:XFD1048576*1)", "0"},
+		{"COUNT(A1:XFD1048576*1)", "#NUM!"},
 		{"SUM(A1:B1048576+A1:XFD1)", "#NUM!"},
 		{"MEDIAN(A:XFD+1)", "#VALUE!"},
 		{"SUM(A:XFD+1)", "#VALUE!"},
@@ -250,6 +250,8 @@ func TestLookupLongSheet(t *testing.T) {
 		{"INDEX(A:D,MATCH(2999991,A:A,0),4)", "2999994"},
 		{"VLOOKUP(1500001.5,A:D,4)", "1500004"},
 		{"SUM(A1:D300000*2)", "3.600018e+12"},
+		{"SUM(IF(A:D>0,A:D+1,0))", "1.8000102e+12"},
+		{"SUM(IFERROR(A:D/(A:D>5000),A:D))", "1.800009e+12"},
 		{"SUMPRODUCT(A:D,A:D/A:D)", "1.800009e+12"},
 		{"COUNTIFS(A:D,\">0\")", "1200000"},
 	} {
