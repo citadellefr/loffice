@@ -164,79 +164,18 @@ func init() {
 			}
 			return find(c.scalar(v[0]))
 		}},
-		"INDEX": fn(2, 4, func(c *Context, v []Value) Value {
-			var n [3]float64
-			for i := range n {
-				if i+1 < len(v) && v[i+1].Type != TypeBlank {
-					x, err := c.number(v[i+1])
-					if err != nil {
-						return *err
-					}
-					n[i] = math.Trunc(x)
-				}
-			}
-			r, k, area := int(n[0]), int(n[1]), max(int(n[2]), 1)
-			if r < 0 || k < 0 {
-				return ErrValue
-			}
-			if v[0].Type == TypeRange {
-				if area > len(v[0].Refs) {
-					return ErrRef
-				}
-				a := v[0].Refs[area-1]
-				rows, cols := a.R2-a.R1+1, a.C2-a.C1+1
-				if len(v) == 2 && rows == 1 {
-					r, k = 1, r
-				}
-				if r > rows || k > cols {
-					return ErrRef
-				}
-				out := a
-				if r > 0 {
-					out.R1, out.R2 = a.R1+r-1, a.R1+r-1
-				}
-				if k > 0 {
-					out.C1, out.C2 = a.C1+k-1, a.C1+k-1
-				}
-				out.Rows, out.Cols, out.Cell = false, false, false
-				return Value{Type: TypeRange, Refs: []Area3{out}}
-			}
-			t := c.array(v[0])
-			if len(v) == 2 && t.Rows == 1 {
-				r, k = 1, r
-			}
-			if r > t.Rows || k > t.Cols {
-				return ErrRef
-			}
-			switch {
-			case r > 0 && k > 0:
-				return t.At(r-1, k-1)
-			case r > 0:
-				return table(row(t, r-1), 1, t.Cols)
-			case k > 0:
-				return table(column(t, k-1), t.Rows, 1)
-			}
-			return Value{Type: TypeArray, Arr: t}
-		}),
+		"INDEX": {min: 2, max: 4, call: indexCall},
 		"ROW": {max: 1, call: func(c *Context, args []Expr) Value {
 			if len(args) == 0 {
 				return Num(float64(c.Row))
 			}
-			v := c.Eval(args[0])
-			if v.Type != TypeRange {
-				return ErrValue
-			}
-			return Num(float64(v.Refs[0].R1))
+			return c.places(c.Eval(args[0]), false)
 		}},
 		"COLUMN": {max: 1, call: func(c *Context, args []Expr) Value {
 			if len(args) == 0 {
 				return Num(float64(c.Col))
 			}
-			v := c.Eval(args[0])
-			if v.Type != TypeRange {
-				return ErrValue
-			}
-			return Num(float64(v.Refs[0].C1))
+			return c.places(c.Eval(args[0]), true)
 		}},
 		"ROWS": fn(1, 1, func(c *Context, v []Value) Value {
 			if v[0].Type == TypeRange {
@@ -314,53 +253,7 @@ func init() {
 			}
 			return ErrRef
 		}},
-		"ADDRESS": fn(2, 5, func(c *Context, v []Value) Value {
-			r, err := c.number(v[0])
-			if err != nil {
-				return *err
-			}
-			k, err := c.number(v[1])
-			if err != nil {
-				return *err
-			}
-			abs := 1.0
-			if len(v) > 2 && v[2].Type != TypeBlank {
-				if abs, err = c.number(v[2]); err != nil {
-					return *err
-				}
-			}
-			a1 := true
-			if len(v) > 3 && v[3].Type != TypeBlank {
-				if a1, err = c.boolean(v[3]); err != nil {
-					return *err
-				}
-			}
-			row, col := int(r), int(k)
-			if row < 1 || col < 1 || row > MaxRows || col > MaxCols || abs < 1 || abs > 4 {
-				return ErrValue
-			}
-			absRow, absCol := abs == 1 || abs == 2, abs == 1 || abs == 3
-			var s string
-			if a1 {
-				s = colName(col, absCol) + rowName(row, absRow)
-			} else {
-				rc := func(prefix string, n int, abs bool) string {
-					if abs {
-						return prefix + strconv.Itoa(n)
-					}
-					return prefix + "[" + strconv.Itoa(n) + "]"
-				}
-				s = rc("R", row, absRow) + rc("C", col, absCol)
-			}
-			if len(v) > 4 && v[4].Type != TypeBlank {
-				sheet, err := c.text(v[4])
-				if err != nil {
-					return *err
-				}
-				s = (&Ref{Sheet: sheet}).Prefix() + s
-			}
-			return Str(s)
-		}),
+		"ADDRESS": {min: 2, max: 5, prepare: address},
 		"TRANSPOSE": fn(1, 1, func(c *Context, v []Value) Value {
 			t := c.array(v[0])
 			out := &Table{Rows: t.Cols, Cols: t.Rows, Cells: make([]Value, len(t.Cells))}
@@ -372,6 +265,168 @@ func init() {
 			return Value{Type: TypeArray, Arr: out}
 		}),
 	})
+}
+
+// indexCall is INDEX. A row and a column alone give a reference when the first
+// argument is one; several of them give one value each.
+func indexCall(c *Context, args []Expr) Value {
+	v := c.evalAll(args)
+	if !slices.ContainsFunc(v[1:], several) {
+		return c.indexAt(v, false)
+	}
+	return c.spread("INDEX", v, func(v []Value) Value { return c.indexAt(v, true) })
+}
+
+// indexAt is INDEX for one row and one column. As one of several results, a
+// whole row or column gives its first value.
+func (c *Context) indexAt(v []Value, one bool) Value {
+	var n [3]float64
+	for i := range n {
+		if i+1 < len(v) && v[i+1].Type != TypeBlank {
+			x, err := c.number(v[i+1])
+			if err != nil {
+				return *err
+			}
+			n[i] = math.Trunc(x)
+		}
+	}
+	r, k, area := int(n[0]), int(n[1]), max(int(n[2]), 1)
+	if r < 0 || k < 0 {
+		return ErrValue
+	}
+	var a Area3
+	var t *Table
+	var rows, cols int
+	if v[0].Type == TypeRange {
+		if area > len(v[0].Refs) {
+			return ErrRef
+		}
+		a = v[0].Refs[area-1]
+		rows, cols = a.R2-a.R1+1, a.C2-a.C1+1
+	} else {
+		t = c.array(v[0])
+		rows, cols = t.Rows, t.Cols
+	}
+	if len(v) == 2 && rows == 1 {
+		r, k = 1, r
+	}
+	if r > rows || k > cols {
+		return ErrRef
+	}
+	if one {
+		r, k = max(r, 1), max(k, 1)
+	}
+	if t == nil {
+		if r > 0 {
+			a.R1, a.R2 = a.R1+r-1, a.R1+r-1
+		}
+		if k > 0 {
+			a.C1, a.C2 = a.C1+k-1, a.C1+k-1
+		}
+		a.Rows, a.Cols, a.Cell = false, false, false
+		return Value{Type: TypeRange, Refs: []Area3{a}}
+	}
+	switch {
+	case r > 0 && k > 0:
+		return t.At(r-1, k-1)
+	case r > 0:
+		return table(row(t, r-1), 1, t.Cols)
+	case k > 0:
+		return table(column(t, k-1), t.Rows, 1)
+	}
+	return Value{Type: TypeArray, Arr: t}
+}
+
+// address is ADDRESS. Whether an argument is given is told before the empty
+// cell it may refer to is read.
+func address(c *Context, v []Value) func(v []Value) Value {
+	given := func(i int) bool { return len(v) > i && v[i].Type != TypeBlank }
+	hasAbs, hasA1, hasSheet := given(2), given(3), given(4)
+	return func(v []Value) Value {
+		r, err := c.number(v[0])
+		if err != nil {
+			return *err
+		}
+		k, err := c.number(v[1])
+		if err != nil {
+			return *err
+		}
+		abs := 1.0
+		if hasAbs {
+			if abs, err = c.number(v[2]); err != nil {
+				return *err
+			}
+		}
+		a1 := true
+		if hasA1 {
+			if a1, err = c.boolean(v[3]); err != nil {
+				return *err
+			}
+		}
+		row, col := int(r), int(k)
+		if row < 1 || col < 1 || row > MaxRows || col > MaxCols || abs < 1 || abs > 4 {
+			return ErrValue
+		}
+		absRow, absCol := abs == 1 || abs == 2, abs == 1 || abs == 3
+		var s string
+		if a1 {
+			s = colName(col, absCol) + rowName(row, absRow)
+		} else {
+			rc := func(prefix string, n int, abs bool) string {
+				if abs {
+					return prefix + strconv.Itoa(n)
+				}
+				return prefix + "[" + strconv.Itoa(n) + "]"
+			}
+			s = rc("R", row, absRow) + rc("C", col, absCol)
+		}
+		if hasSheet {
+			sheet, err := c.text(v[4])
+			if err != nil {
+				return *err
+			}
+			s = (&Ref{Sheet: sheet}).Prefix() + s
+		}
+		return Str(s)
+	}
+}
+
+// places is the row numbers of a reference, or its column numbers: one
+// number for a single row or column, else an array of them, which stops at
+// the cells the sheet holds for whole columns or rows, and for every row of
+// several columns, as their table does.
+func (c *Context) places(v Value, across bool) Value {
+	if v.Type != TypeRange {
+		return ErrValue
+	}
+	a := v.Refs[0]
+	first, last, whole := a.R1, a.R2, a.Cols
+	if across {
+		first, last, whole = a.C1, a.C2, a.Rows
+	}
+	if whole || !across && last-first+1 == MaxRows && a.C1 < a.C2 {
+		rows, cols := c.Book.Size(a.Sheet)
+		if across {
+			rows = cols
+		}
+		last = min(last, max(rows, first))
+	}
+	n := last - first + 1
+	if n == 1 || len(v.Refs) > 1 {
+		return Num(float64(first))
+	}
+	rows, cols := n, 1
+	if across {
+		rows, cols = 1, n
+	}
+	t := c.newTable(rows, cols, rows)
+	if t == nil {
+		return ErrNum
+	}
+	for i := range t.Cells {
+		t.Cells[i] = Num(float64(first + i))
+	}
+	return Value{Type: TypeArray, Arr: t}
 }
 
 func table(cells []Value, rows, cols int) Value {

@@ -2,7 +2,6 @@ package formula
 
 import (
 	"math"
-	"slices"
 	"sort"
 )
 
@@ -91,6 +90,7 @@ func init() {
 			if len(xs) == 0 {
 				return ErrNum
 			}
+			sort.Float64s(xs)
 			return Num(percentile(xs, 0.5))
 		}},
 		"MODE":      mode(),
@@ -216,7 +216,7 @@ func init() {
 		"COVARIANCE.P":    pairs(func(ys, xs []float64) Value { return covariance(ys, xs, false) }),
 		"COVAR":           pairs(func(ys, xs []float64) Value { return covariance(ys, xs, false) }),
 		"COVARIANCE.S":    pairs(func(ys, xs []float64) Value { return covariance(ys, xs, true) }),
-		"STANDARDIZE": fn(3, 3, func(c *Context, v []Value) Value {
+		"STANDARDIZE": byValue(3, 3, func(c *Context, v []Value) Value {
 			var n [3]float64
 			for i := range n {
 				x, err := c.number(v[i])
@@ -316,85 +316,71 @@ func mode() *function {
 }
 
 func nth(largest bool) *function {
-	return fn(2, 2, func(c *Context, v []Value) Value {
-		var xs []float64
-		var err *Value
-		c.eachOf(v[0], func(x Value, direct bool) bool {
-			switch {
-			case x.Type == TypeError:
-				found := x
-				err = &found
-				return false
-			case x.Type == TypeNumber:
-				xs = append(xs, x.Num)
-			}
-			return true
-		})
-		if err != nil {
-			return *err
-		}
-		k, err := c.number(v[1])
-		if err != nil {
-			return *err
-		}
-		i := int(math.Ceil(k))
-		if i < 1 || i > len(xs) {
-			return ErrNum
-		}
+	return &function{min: 2, max: 2, prepare: func(c *Context, v []Value) func(v []Value) Value {
+		xs, bad := c.numbersIn(v[0])
 		sort.Float64s(xs)
-		if largest {
-			return Num(xs[len(xs)-i])
-		}
-		return Num(xs[i-1])
-	})
-}
-
-func rank(average bool) *function {
-	return fn(2, 3, func(c *Context, v []Value) Value {
-		x, err := c.number(v[0])
-		if err != nil {
-			return *err
-		}
-		if v[1].Type != TypeRange {
-			return ErrValue
-		}
-		ascending := false
-		if len(v) > 2 {
-			o, err := c.number(v[2])
+		return func(v []Value) Value {
+			if bad != nil {
+				return *bad
+			}
+			k, err := c.number(v[1])
 			if err != nil {
 				return *err
 			}
-			ascending = o != 0
-		}
-		before, same := 0, 0
-		var e *Value
-		c.eachOf(v[1], func(y Value, _ bool) bool {
-			if y.Type == TypeError {
-				e = &y
-				return false
+			i := int(math.Ceil(k))
+			if i < 1 || i > len(xs) {
+				return ErrNum
 			}
-			if y.Type != TypeNumber {
-				return true
+			if largest {
+				return Num(xs[len(xs)-i])
 			}
-			switch {
-			case y.Num == x:
-				same++
-			case ascending && y.Num < x, !ascending && y.Num > x:
-				before++
+			return Num(xs[i-1])
+		}
+	}}
+}
+
+func rank(average bool) *function {
+	return &function{min: 2, max: 3, prepare: func(c *Context, v []Value) func(v []Value) Value {
+		var xs []float64
+		var bad *Value
+		if v[1].Type == TypeRange {
+			xs, bad = c.numbersIn(v[1])
+			sort.Float64s(xs)
+		}
+		return func(v []Value) Value {
+			x, err := c.number(v[0])
+			if err != nil {
+				return *err
 			}
-			return true
-		})
-		if e != nil {
-			return *e
+			if v[1].Type != TypeRange {
+				return ErrValue
+			}
+			ascending := false
+			if len(v) > 2 {
+				o, err := c.number(v[2])
+				if err != nil {
+					return *err
+				}
+				ascending = o != 0
+			}
+			if bad != nil {
+				return *bad
+			}
+			first := sort.SearchFloat64s(xs, x)
+			same := sort.Search(len(xs)-first, func(i int) bool { return xs[first+i] > x })
+			if same == 0 {
+				return ErrNA
+			}
+			before := len(xs) - first - same
+			if ascending {
+				before = first
+			}
+			if average {
+				return Num(float64(before) + float64(same+1)/2)
+			}
+			return Num(float64(before + 1))
 		}
-		if same == 0 {
-			return ErrNA
-		}
-		if average {
-			return Num(float64(before) + float64(same+1)/2)
-		}
-		return Num(float64(before + 1))
-	})
+	}}
 }
 
 // spread is the variance or the standard deviation, of a sample or of the
@@ -432,39 +418,30 @@ func spread(sample, root, a bool) *function {
 	}}
 }
 
-func quantile(f func(xs []float64, k float64) Value) *function {
-	return fn(2, 2, func(c *Context, v []Value) Value {
-		var xs []float64
-		var err *Value
-		c.eachOf(v[0], func(x Value, _ bool) bool {
-			switch x.Type {
-			case TypeError:
-				found := x
-				err = &found
-				return false
-			case TypeNumber:
-				xs = append(xs, x.Num)
+// quantile is a function of the sorted numbers of its first argument, for
+// each value of the second.
+func quantile(f func(sorted []float64, k float64) Value) *function {
+	return &function{min: 2, max: 2, prepare: func(c *Context, v []Value) func(v []Value) Value {
+		xs, bad := c.numbersIn(v[0])
+		sort.Float64s(xs)
+		return func(v []Value) Value {
+			if bad != nil {
+				return *bad
 			}
-			return true
-		})
-		if err != nil {
-			return *err
+			if len(xs) == 0 {
+				return ErrNum
+			}
+			k, err := c.number(v[1])
+			if err != nil {
+				return *err
+			}
+			return f(xs, k)
 		}
-		if len(xs) == 0 {
-			return ErrNum
-		}
-		k, err := c.number(v[1])
-		if err != nil {
-			return *err
-		}
-		return f(xs, k)
-	})
+	}}
 }
 
 // percentile interpolates between the sorted values, as PERCENTILE.INC.
-func percentile(xs []float64, k float64) float64 {
-	s := slices.Clone(xs)
-	sort.Float64s(s)
+func percentile(s []float64, k float64) float64 {
 	pos := k * float64(len(s)-1)
 	i := int(math.Floor(pos))
 	if i+1 >= len(s) {
@@ -473,9 +450,7 @@ func percentile(xs []float64, k float64) float64 {
 	return s[i] + (pos-float64(i))*(s[i+1]-s[i])
 }
 
-func percentileExc(xs []float64, k float64) Value {
-	s := slices.Clone(xs)
-	sort.Float64s(s)
+func percentileExc(s []float64, k float64) Value {
 	pos := k*float64(len(s)+1) - 1
 	if pos < 0 || pos > float64(len(s)-1) {
 		return ErrNum
@@ -569,24 +544,26 @@ func covariance(ys, xs []float64, sample bool) Value {
 }
 
 func forecast() *function {
-	return fn(3, 3, func(c *Context, v []Value) Value {
-		x, err := c.number(v[0])
-		if err != nil {
-			return *err
-		}
-		slope := pairs(func(ys, xs []float64) Value { return regression(ys, xs, true) })
-		intercept := pairs(func(ys, xs []float64) Value { return regression(ys, xs, false) })
+	slope := pairs(func(ys, xs []float64) Value { return regression(ys, xs, true) })
+	intercept := pairs(func(ys, xs []float64) Value { return regression(ys, xs, false) })
+	return &function{min: 3, max: 3, prepare: func(c *Context, v []Value) func(v []Value) Value {
 		args := []Expr{valueExpr{v[1]}, valueExpr{v[2]}}
 		b := slope.call(c, args)
-		if b.Type == TypeError {
-			return b
-		}
 		a := intercept.call(c, args)
-		if a.Type == TypeError {
-			return a
+		return func(v []Value) Value {
+			x, err := c.number(v[0])
+			if err != nil {
+				return *err
+			}
+			if b.Type == TypeError {
+				return b
+			}
+			if a.Type == TypeError {
+				return a
+			}
+			return Num(a.Num + b.Num*x)
 		}
-		return Num(a.Num + b.Num*x)
-	})
+	}}
 }
 
 // valueExpr is a value already calculated, passed on to a function.
