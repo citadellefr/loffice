@@ -322,29 +322,8 @@ func init() {
 			}
 			return Num(sum)
 		}},
-		"SUMIF": {min: 2, max: 3, call: func(c *Context, args []Expr) Value {
-			sum := 0.0
-			_, err := c.ifOne(args, func(v Value) {
-				if v.Type == TypeNumber {
-					sum += v.Num
-				}
-			})
-			if err != nil {
-				return *err
-			}
-			return Num(sum)
-		}},
-		"SUMIFS": {min: 3, max: 255, call: func(c *Context, args []Expr) Value {
-			sum := 0.0
-			if _, err := c.ifs(args, true, func(v Value) {
-				if v.Type == TypeNumber {
-					sum += v.Num
-				}
-			}); err != nil {
-				return *err
-			}
-			return Num(sum)
-		}},
+		"SUMIF":  ifs(2, 3, sumLast, totalOf),
+		"SUMIFS": ifs(3, 255, sumFirst, totalOf),
 		"SUBTOTAL": {min: 2, max: 255, call: func(c *Context, args []Expr) Value {
 			n, err := c.number(c.Eval(args[0]))
 			if err != nil {

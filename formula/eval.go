@@ -528,12 +528,17 @@ func (c *Context) mapValues(v Value, f func(Value) Value) Value {
 	return Value{Type: TypeArray, Arr: out}
 }
 
+// isAlone tells whether a value is neither an array, even of one cell, nor
+// a range of several.
+func isAlone(v Value) bool {
+	return v.Type != TypeArray && !several(v)
+}
+
 // zip applies f to two values, element by element when either is an
 // array: a single row or column is repeated along the other's, cells past
 // the smaller are #N/A.
 func (c *Context) zip(x, y Value, f func(a, b Value) Value) Value {
-	single := func(v Value) bool { return v.Type != TypeArray && !several(v) }
-	if single(x) && single(y) {
+	if isAlone(x) && isAlone(y) {
 		return f(c.deref(x), c.deref(y))
 	}
 	return c.combine([]Value{x, y}, func(v []Value) Value { return c.write(f(v[0], v[1])) })
@@ -542,6 +547,12 @@ func (c *Context) zip(x, y Value, f func(a, b Value) Value) Value {
 // combine is the array of what f gives for the values at each place of
 // several arrays, stretched to the largest as zip does.
 func (c *Context) combine(vs []Value, f func(v []Value) Value) Value {
+	return c.combinePast(vs, func(v []Value, _ bool) Value { return f(v) })
+}
+
+// combinePast is combine, telling f where a value is the #N/A past one of
+// the arrays.
+func (c *Context) combinePast(vs []Value, f func(v []Value, past bool) Value) Value {
 	ts := make([]*Table, len(vs))
 	rows, cols, cells := 0, 0, 0
 	for i, v := range vs {
@@ -565,10 +576,12 @@ func (c *Context) combine(vs []Value, f func(v []Value) Value) Value {
 	at := make([]Value, len(ts))
 	for i := range held {
 		for j := range cols {
+			past := false
 			for k, t := range ts {
 				at[k] = stretched(t, i, j)
+				past = past || t.Rows > 1 && i >= t.Rows || t.Cols > 1 && j >= t.Cols
 			}
-			if out.Cells[i*cols+j] = f(at); c.over {
+			if out.Cells[i*cols+j] = f(at, past); c.over {
 				return ErrNum
 			}
 		}
