@@ -103,6 +103,8 @@ void main() {
 
   void acts(WidgetTester tester) {
     final data = focusedField(tester)!;
+    // web pages disable a field which does not say it is enabled
+    expect(data.flagsCollection.isEnabled, Tristate.isTrue);
     expect(data.hasAction(SemanticsAction.setText), isTrue);
     expect(data.hasAction(SemanticsAction.setSelection), isTrue);
   }
@@ -146,6 +148,16 @@ void main() {
       expect(text(), 'é$before');
       field = focusedField(tester)!;
       expect('${field.value}\n', 'é$before');
+      await finish(tester);
+    });
+
+    testWidgets('a click elsewhere in the text leaves the field the focus of the page', (tester) async {
+      pageFieldKept = false;
+      await open(tester, fixture('docx/par-known-styles'), editor);
+      await clickText(tester);
+      expect(pageFieldKept, isFalse);
+      await clickText(tester);
+      expect(pageFieldKept, isTrue);
       await finish(tester);
     });
 
@@ -253,6 +265,8 @@ void main() {
       expect(focusedField(tester), isNull);
       await tester.sendKeyEvent(LogicalKeyboardKey.f2);
       await settle(tester);
+      // the field built by this frame has the focus at the next one
+      await tester.pump();
       expect(focusedField(tester)!.value, '2');
       acts(tester);
       await finish(tester);

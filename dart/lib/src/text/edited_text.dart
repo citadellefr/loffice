@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsHitTestBehavior;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -54,58 +56,47 @@ class EditedTextSemantics extends StatelessWidget {
           focusable: value == null ? true : null,
           focused: value == null ? focused : null,
           onFocus: value == null && defaultTargetPlatform != TargetPlatform.iOS ? focusNode.requestFocus : null,
-          child: child,
+          child: Listener(
+            onPointerDown: (_) {
+              if (this.client != null && focusNode.hasPrimaryFocus && pageFieldFocused) keepPageField();
+            },
+            child: child,
+          ),
         ),
         if (client != null && value != null)
           Positioned.fill(
-            child: Semantics(
-              container: true,
-              textField: true,
-              multiline: true,
-              focusable: true,
-              focused: focused,
-              label: label,
-              value: value.text,
-              textDirection: Directionality.of(context),
-              // the pointer is for the text drawn below
-              hitTestBehavior: SemanticsHitTestBehavior.transparent,
-              onTap: focusNode.requestFocus,
-              onFocus: focusNode.requestFocus,
-              onSetSelection: (selection) => client.updateEditingValue(value.copyWith(selection: selection)),
-              onSetText: (text) => client.updateEditingValue(
-                TextEditingValue(
-                  text: text,
-                  selection: TextSelection.collapsed(offset: text.length),
-                ),
-              ),
-              child: _Selected(value.selection),
-            ),
+            child: _Field(client: client, value: value, focused: focused, label: label, focus: focusNode.requestFocus, textDirection: Directionality.of(context)),
           ),
       ],
     );
   }
 }
 
-/// Gives the field around it its selection, which [Semantics] does not take.
-class _Selected extends LeafRenderObjectWidget {
-  const _Selected(this.selection);
+/// The field itself. [Semantics] does not take a selection, nor merges with the
+/// node of one when it lets the pointer through.
+class _Field extends LeafRenderObjectWidget {
+  const _Field({required this.client, required this.value, required this.focused, required this.label, required this.focus, required this.textDirection});
 
-  final TextSelection selection;
+  final TextInputClient client;
+  final TextEditingValue value;
+  final bool focused;
+  final String label;
+  final VoidCallback focus;
+  final TextDirection textDirection;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderSelected(selection);
+  RenderObject createRenderObject(BuildContext context) => _RenderField(this);
 
   @override
-  void updateRenderObject(BuildContext context, _RenderSelected renderObject) => renderObject.selection = selection;
+  void updateRenderObject(BuildContext context, _RenderField renderObject) => renderObject.field = this;
 }
 
-class _RenderSelected extends RenderBox {
-  _RenderSelected(this._selection);
+class _RenderField extends RenderBox {
+  _RenderField(this._field);
 
-  TextSelection _selection;
-  set selection(TextSelection value) {
-    if (value == _selection) return;
-    _selection = value;
+  _Field _field;
+  set field(_Field value) {
+    _field = value;
     markNeedsSemanticsUpdate();
   }
 
@@ -118,6 +109,32 @@ class _RenderSelected extends RenderBox {
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
     super.describeSemanticsConfiguration(config);
-    config.textSelection = _selection;
+    final _Field(:client, :value) = _field;
+    config
+      ..isSemanticBoundary = true
+      ..isTextField = true
+      ..isMultiline = true
+      // web pages do not give the focus to a field which does not say it
+      ..isEnabled = true
+      ..isFocused = _field.focused
+      ..textDirection = _field.textDirection
+      ..label = _field.label
+      ..value = value.text
+      // the pointer is for the text drawn below
+      ..hitTestBehavior = SemanticsHitTestBehavior.transparent
+      ..onTap = _field.focus
+      ..onFocus = _field.focus
+      ..onSetSelection = (selection) {
+        client.updateEditingValue(value.copyWith(selection: selection));
+      }
+      ..onSetText = (text) {
+        client.updateEditingValue(
+          TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          ),
+        );
+      };
+    if (value.selection.isValid) config.textSelection = value.selection;
   }
 }
