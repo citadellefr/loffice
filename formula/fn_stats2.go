@@ -415,41 +415,45 @@ func (c *Context) numbersIn(v Value) ([]float64, *Value) {
 }
 
 func percentRank() *function {
-	return fn(2, 3, func(c *Context, v []Value) Value {
-		xs, err := c.numbersIn(v[0])
-		if err != nil {
-			return *err
-		}
-		x, err := c.number(v[1])
-		if err != nil {
-			return *err
-		}
-		digits := 3.0
-		if len(v) > 2 && v[2].Type != TypeBlank {
-			if digits, err = c.number(v[2]); err != nil {
+	return &function{min: 2, max: 3, prepare: func(c *Context, v []Value) func(v []Value) Value {
+		xs, bad := c.numbersIn(v[0])
+		sort.Float64s(xs)
+		// An empty cell given as the digits is 0, unlike none.
+		given := len(v) > 2 && v[2].Type != TypeBlank
+		return func(v []Value) Value {
+			if bad != nil {
+				return *bad
+			}
+			x, err := c.number(v[1])
+			if err != nil {
 				return *err
 			}
-			digits = math.Trunc(digits)
+			digits := 3.0
+			if given {
+				if digits, err = c.number(v[2]); err != nil {
+					return *err
+				}
+				digits = math.Trunc(digits)
+			}
+			if len(xs) == 0 || digits < 1 {
+				return ErrNum
+			}
+			n := len(xs)
+			if x < xs[0] || x > xs[n-1] {
+				return ErrNA
+			}
+			if n == 1 {
+				return Num(1)
+			}
+			i := sort.SearchFloat64s(xs, x)
+			rank := float64(i)
+			if xs[i] != x {
+				rank += (x-xs[i-1])/(xs[i]-xs[i-1]) - 1
+			}
+			scale := math.Pow(10, digits)
+			return Num(math.Floor(rank/float64(n-1)*scale+1e-9) / scale)
 		}
-		if len(xs) == 0 || digits < 1 {
-			return ErrNum
-		}
-		sort.Float64s(xs)
-		n := len(xs)
-		if x < xs[0] || x > xs[n-1] {
-			return ErrNA
-		}
-		if n == 1 {
-			return Num(1)
-		}
-		i := sort.SearchFloat64s(xs, x)
-		rank := float64(i)
-		if xs[i] != x {
-			rank += (x-xs[i-1])/(xs[i]-xs[i-1]) - 1
-		}
-		scale := math.Pow(10, digits)
-		return Num(math.Floor(rank/float64(n-1)*scale+1e-9) / scale)
-	})
+	}}
 }
 
 // studentTest is T.TEST: paired, equal variances or unequal variances.
