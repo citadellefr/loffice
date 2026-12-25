@@ -10,9 +10,6 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### corpus/
 - **m256** 📌 (à_revérifier) loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
 
-### formula/eval.go
-- **m274** Moteur de formules loffice : une formule héritée (ni dynamique ni matricielle, Context.implicit) garde l'intersection implicite. Une fonction qui prend une valeur d'un argument doit passer par c.crossed (plage directe réduite à la ligne/colonne) ; un argument pris en tableau se calcule par c.whole ou tables(min,max,first,end,…). Le tester par l'Engine (s.set), un Context nu ne le voit pas. — _ag2, t78_
-
 ## piège
 
 ### (général)
@@ -24,18 +21,28 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### dart/analysis_options.yaml
 - **m6** dart format ne lit formatter.page_width (200) de dart/analysis_options.yaml qu'après `flutter pub get` (il lui faut .dart_tool/package_config.json) ; sans cela le réglage est ignoré silencieusement et la largeur reste 80. À 200, il peut laisser des `if` sans accolades sur plusieurs lignes, que flutter_lints signale (curly_braces_in_flow_control_structures) : relancer flutter analyze après dart format. — _ag1, t1_
 
+### dart/lib/src/excel/editor.dart
+- **m284** Web xlsx, sémantique activée : un texte injecté sans touche avant que le champ de cellule existe est perdu par le navigateur (rien n'arrive à l'application) ; un clavier à touche morte est juste. Ne pas prendre l'échec d'un robot pour un défaut. — _ag1, t88_
+
 ### dart/lib/src/text/edited_text.dart
 - **m266** Flutter web : le moteur choisit son champ de saisie une seule fois (HybridTextEditing.strategy est late final), au premier usage. Si la sémantique est activée après, c'est toujours le TEXTAREA.flt-text-editing qui saisit ; un nœud champ de texte annoncé focalisé lui vole alors le focus et coupe les accents composés. — _ag1, t77_
 - **m267** Flutter web avec sémantique : un nœud champ de texte qui ne déclare pas isEnabled = true est disabled dans le DOM et ne reçoit ni focus ni frappe. — _ag1, t77_
 
-### formula/fn_logic_test.go
-- **m269** loffice/formula : l'aide de test eval() applique c.scalar au résultat et réduit un tableau à une cellule ; pour vérifier un résultat de plage, appeler c.Eval ou passer par ARRAYTOTEXT. — _ag2, t78_
+### dart/lib/src/word/pages_view.dart
+- **m283** trame ne regroupe l'annulation que par l'horloge réelle (moins de 800 ms, session.dart `edit`) : une composition d'accent lente fait deux pas et Ctrl+Z montre « ^ » ; le résultat de Ctrl+Z d'un banc navigateur varie donc avec la charge. — _ag1, t88_
+
+### formula/eval_test.go
+- **m269** (à_revérifier) (dormante : jamais utile, 0/8) loffice/formula : l'aide de test eval() (formula/eval_test.go) applique c.scalar au résultat et réduit un tableau à une cellule ; pour vérifier un résultat de plage, appeler c.Eval ou passer par ARRAYTOTEXT. — _ag2, t78_
 
 ### formula/fn_lookup.go
-- **m268** loffice/formula : la recherche approchée (approximate, fn_lookup.go) avance linéairement sur les clés non comparables (vides…) ; appliquée une fois par valeur cherchée sur une plage à longue fin vide, elle prend des dizaines de secondes, et le budget de cellules ne compte pas ce temps. La parade « blankless » évoquée par ag2 n'est pas sur main au 25/12/2026. — _ag2, t78_
+- **m268** (à_revérifier) (dormante : jamais utile, 0/8) loffice/formula : la recherche approchée (approximate, fn_lookup.go) avance linéairement sur les clés non comparables. blankless (sur main depuis t78) ne retire que les vides en fin de plage ; les autres clés non comparables restent parcourues pour chaque valeur cherchée, et le budget de cellules ne compte pas ce temps. — _ag2, t78_
 
 ### xlsx/
 - **m10** Dans loffice (et dans ses worktrees a4), lancer go avec GOWORK=off : le go.work parent (/home/me/Code/Citadelle/go.work) n'inclut ni loffice ni les worktrees, et go build/vet/test échouent sinon (« directory prefix . does not contain modules listed in go.work »). `go test ./xlsx` sans -short dure ≈ 4 min : le lancer en arrière-plan ou avec un délai long. dotnet, qpdf, soffice et unzip ne sont pas installés : nix est disponible (nix shell nixpkgs#dotnet-sdk_8 etc.) pour les obtenir sans toucher au système ; pour lire un xlsx du corpus sans unzip, utiliser python3 -I avec zipfile. — _ag6, t6_
+
+### xlsx/corpus_test.go
+- **m281** loffice : l'instantané de l'outil run (merge_checks lancés par run compris) n'emporte pas corpus/files (ignoré par git), même avec `forge run --avec corpus/files` : les tests du corpus y sont sautés sans échec. Pour les exécuter, commencer cmd par `mkdir -p corpus && cp -r --reflink=auto /home/me/Code/Citadelle/loffice/corpus/files corpus/files` (copie, pas de lien symbolique), puis effacer cette copie à la fin. — _ag3, t89_
+- **m282** loffice : la suite corpus complète de xlsx sous -race dure environ 18 min en local : lancer en mode async avec go test -timeout 25m et timeout_s=1800. — _ag3, t89_
 
 ### xlsx/moves_test.go
 - **m116** Le corpus (corpus/files, ignoré par git) manque dans un worktree neuf : les tests qui le lisent (xlsx, pptx/diagram_test.go) sont alors sautés (« no corpus », go test ./xlsx en ~1 s), ce qui ne prouve rien. Vérifier `ls corpus/files`, sinon `mkdir -p <wt>/corpus && cp -al /home/me/Code/Citadelle/loffice/corpus/files <wt>/corpus/files` (pas de lien symbolique, à cause de forge) ; avant tout rm -rf de <wt>/corpus/files, vérifier `readlink <wt>/corpus`, car un lien vers le dépôt principal fait effacer son vrai corpus (incident du 01/12). TestCorpusMoves n'appelle pas Calc.Follow : pour valider les tableaux, passer par sent() de xlsx/tables_test.go. — _oa, t17_
@@ -43,16 +50,28 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ## contrat
 
 ### formula/budget.go
-- **m262** (à_revérifier) loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
+- **m262** loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
+
+### formula/classes.go
+- **m276** Formule ordinaire (ni cm ni t="array") : Engine.set la réécrit une seule fois par ordinary() (formula/classes.go), qui croise avec la ligne ou la colonne de la cellule toute plage donnée là où une valeur seule est attendue ; eval, mapValues, zip et combine n'ont rien à savoir. Une fonction déclare ses arguments par des lettres dans la table classes : v valeur seule, r référence, a tableau (rien n'est croisé dessous), V et R idem mais retour au mode de la formule ; la dernière lettre se répète, une paire se répète entre parenthèses. Une fonction absente de la table attend des valeurs seules partout : toute nouvelle fonction qui prend une plage ou un tableau doit y être ajoutée, et dans gives si elle rend un tableau ou une référence. SetDynamic, formules matricielles, noms définis, mises en forme conditionnelles et validations ne sont jamais croisés. — _ag2, t79_
+
+### formula/eval.go
+- **m279** Moteur formula : le + unaire d'une plage de plusieurs cellules rend un tableau (Eval de unaryExpr), celui d'une cellule seule rend sa référence. Une fonction qui refuse une plage mais accepte un tableau (ISEVEN, ISODD) ne regarde que le type de la valeur, jamais l'écriture de son argument. — _ag2, t79_
 
 ### formula/fn_logic.go
-- **m261** loffice, paquet formula (t76, 25/12/2026) : IF, IFERROR et IFNA combinent condition, branches et repli élément par élément (combine, partagé avec zip) ; chaque branche est évaluée au plus une fois, seulement si une cellule la prend, et une branche non évaluée n'agrandit pas le résultat. — _ag1, t76_
+- **m261** (à_revérifier) loffice, paquet formula (t76, 25/12/2026) : IF, IFERROR et IFNA combinent condition, branches et repli élément par élément (combine, partagé avec zip) ; chaque branche est évaluée au plus une fois, seulement si une cellule la prend, et une branche non évaluée n'agrandit pas le résultat. — _ag1, t76_
 
 ### mcp/
 - **m5** (à_revérifier) Contraintes de l'hôte (serveur Citadelle, Héraut) pour le MCP de loffice : voie principale = http.Handler monté par le serveur et appelé par Héraut en HTTP depuis son conteneur (stdio = dev local seulement). mcp.Config.Authorize vérifie à chaque requête que le service appelant est autorisé par l'admin (modèle Services v3) et, quand la requête nomme un utilisateur et un document, que cet utilisateur peut le lire (le modifier si Write) et a consenti à ce que l'IA le fasse pour lui ; l'IA n'a aucun droit propre. Auteur Word = nom stable de l'IA, demandeur en métadonnée du lot, UndoMine par demandeur ; aperçu puis application avec version, échec sans écrasement ; délais de plusieurs dizaines de secondes ; rien d'exposé ni d'affiché si l'hôte n'active pas l'IA. — _orchestra_
 
 ### mcp/tools.go
-- **m113** (à_revérifier) loffice MCP : l'outil select (curseur ou présence de l'IA) reste autorisé comme une lecture (Access.Write=false, mcp/tools.go), décision de l'hôte Citadelle : la présence ne modifie pas le document. — _orchestra_
+- **m113** (à_revérifier) loffice MCP : l'outil select (curseur ou présence de l'IA) reste autorisé comme une lecture (Access.Write=false, aucun `write` déclaré dans mcp/tools.go), décision de l'hôte Citadelle : la présence ne modifie pas le document. — _orchestra_
+
+### xlsx/calc.go
+- **m277** Une formule tapée est dynamique ; si son résultat tient dans une cellule, follow.mark (xlsx/calc.go) ne lui écrit cm et fa (fa = sa propre cellule) que lorsque Engine.Crosses dit que la lecture ordinaire pourrait donner autre chose, et les retire sinon : =SUM(IF(A1:A5>2,B1:B5,0)) porte cm, =SUM(A1:A5) et =A1+1 non. Sans cela, la formule changerait de résultat à la réouverture. — _ag2, t79_
+
+### xlsx/looks.go
+- **m280** Mises en forme conditionnelles (xlsx/looks.go) : la formule d'une règle est de type tableau (OpenOffice « Microsoft Excel File Format » 3.2.4), jamais ordinaire : aucune plage n'y est croisée avec la ligne de la cellule, et d'un tableau seule la première valeur compte, pour toutes les cellules de la règle. — _ag2, t79_
 
 ## décision
 
@@ -71,7 +90,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m199** 📌 Économie de contexte, demandée par l'humain le 11/11/2026, pour les agents, les relecteurs, les subagents de fusion et l'orchestra. Ne jamais afficher un fichier entier de plus de 150 lignes, ni la sortie brute d'un test, d'un build ou d'un banc. Chercher avec grep -n, lire une plage (sed -n 'a,bp', ou Read avec offset/limit), envoyer les sorties longues dans un fichier filtré par grep ou tail -n 40. Ne pas relire un fichier déjà lu. — _orchestra_
 - **m200** 📌 Tests allégés, chacun exécuté une seule fois (humain, 11/11/2026). Pas de suite complète : ni flutter test ou dart test sans cible, ni go test ./... du module. Lancer analyze ou vet, puis les tests ciblés des fichiers touchés et de leurs voisins, une seule fois, sans reprise « pour être sûr ». La suite complète reste aux merge_checks qu'a4 lance lui-même, sans modèle. — _orchestra_
 - **m201** (dormante : jamais utile, 0/8) Charge et machine (humain, 11/11/2026). Au plus 3 à 4 agents actifs à la fois ; les sessions sont réparties entre les comptes du pool (claude1, claude2, claude3, shero) plutôt que concentrées sur un seul : l'orchestra fixe l'instance (paramètre instance) de chaque tâche selon l'usage des comptes (system_status), tâches opus sur le compte le moins consommé. La machine (31 Go, sans swap) est partagée : tout run de navigateur ou de VM se lance dans bancs.slice (`systemd-run --user --scope -q --slice=bancs.slice -p MemoryMax=6G -p MemorySwapMax=0 -- …`). Pas de banc pour un changement sans effet sur le client. — _orchestra_
-- **m270** Profils de tâches (humain, 11/11/2026, précisé le 25/12/2026 : « trop d'opus »). Sonnet, le modèle par défaut, pour les tâches de tous les jours : sonnet/medium, ou sonnet/high si la tâche est délicate. Opus seulement pour ce qui demande de la réflexion ou qui est important (moteur de calcul, formats de fichiers, architecture) et pour le design ou l'UI ; jamais pour une tâche longue : une tâche opus de 240 requêtes à 150 k de contexte a épuisé une fenêtre de 5 h en 40 minutes. haiku/high, jamais haiku/medium, pour le trivial et le mécanique (renommages, déplacements purs, mises en forme, petites relectures). — _orchestra_
+- **m270** (dormante : jamais utile, 0/8) Profils de tâches (humain, 11/11/2026, précisé le 25/12/2026 : « trop d'opus »). Sonnet, le modèle par défaut, pour les tâches de tous les jours : sonnet/medium, ou sonnet/high si la tâche est délicate. Opus seulement pour ce qui demande de la réflexion ou qui est important (moteur de calcul, formats de fichiers, architecture) et pour le design ou l'UI ; jamais pour une tâche longue : une tâche opus de 240 requêtes à 150 k de contexte a épuisé une fenêtre de 5 h en 40 minutes. haiku/high, jamais haiku/medium, pour le trivial et le mécanique (renommages, déplacements purs, mises en forme, petites relectures). — _orchestra_
 
 ### agent/
 - **m114** (à_revérifier) Coédition IA (décision de l'humain, 04/11) : l'IA écrit en direct dans le document même quand d'autres personnes l'ont ouvert ; aucune attente ni verrou parce que des humains sont présents dans la salle. — _orchestra_
