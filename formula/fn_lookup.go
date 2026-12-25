@@ -12,9 +12,11 @@ func init() {
 		"VLOOKUP": fn(3, 4, func(c *Context, v []Value) Value { return c.tableLookup(v, false) }),
 		"HLOOKUP": fn(3, 4, func(c *Context, v []Value) Value { return c.tableLookup(v, true) }),
 		"LOOKUP": fn(2, 3, func(c *Context, v []Value) Value {
-			x := c.scalar(v[0])
-			if x.Type == TypeError {
-				return x
+			x, many := v[0], several(v[0])
+			if !many {
+				if x = c.scalar(x); x.Type == TypeError {
+					return x
+				}
 			}
 			t := c.array(v[1])
 			var keys, results []Value
@@ -26,19 +28,28 @@ func init() {
 			default:
 				keys, results = column(t, 0), column(t, t.Cols-1)
 			}
-			i := approximate(keys, x, 1)
-			if i < 0 {
-				return ErrNA
+			keys = blankless(keys)
+			find := func(x Value) Value {
+				if x.Type == TypeError {
+					return x
+				}
+				i := approximate(keys, x, 1)
+				if i < 0 || i >= len(results) {
+					return ErrNA
+				}
+				return results[i]
 			}
-			if i >= len(results) {
-				return ErrNA
+			if !many {
+				return find(x)
 			}
-			return results[i]
+			return c.mapValues(x, func(x Value) Value { return filled(find(x)) })
 		}),
 		"MATCH": fn(2, 3, func(c *Context, v []Value) Value {
-			x := c.scalar(v[0])
-			if x.Type == TypeError {
-				return x
+			x, many := v[0], several(v[0])
+			if !many {
+				if x = c.scalar(x); x.Type == TypeError {
+					return x
+				}
 			}
 			t := c.array(v[1])
 			if t.Rows > 1 && t.Cols > 1 {
@@ -52,19 +63,31 @@ func init() {
 				}
 			}
 			keys := vector(t)
-			var i int
-			switch {
-			case kind == 0:
-				i = exact(keys, x, true, false)
-			case kind > 0:
-				i = approximate(keys, x, 1)
-			default:
-				i = approximate(keys, x, -1)
+			if kind != 0 {
+				keys = blankless(keys)
 			}
-			if i < 0 {
-				return ErrNA
+			find := func(x Value) Value {
+				if x.Type == TypeError {
+					return x
+				}
+				var i int
+				switch {
+				case kind == 0:
+					i = exact(keys, x, true, false)
+				case kind > 0:
+					i = approximate(keys, x, 1)
+				default:
+					i = approximate(keys, x, -1)
+				}
+				if i < 0 {
+					return ErrNA
+				}
+				return Num(float64(i + 1))
 			}
-			return Num(float64(i + 1))
+			if !many {
+				return find(x)
+			}
+			return c.mapValues(x, find)
 		}),
 		"XMATCH": fn(2, 4, func(c *Context, v []Value) Value {
 			t := c.array(v[1])
@@ -373,46 +396,63 @@ func vector(t *Table) []Value {
 
 // tableLookup is VLOOKUP, or HLOOKUP when across.
 func (c *Context) tableLookup(v []Value, across bool) Value {
-	x := c.scalar(v[0])
-	if x.Type == TypeError {
-		return x
-	}
-	t := c.array(v[1])
-	n, err := c.number(v[2])
-	if err != nil {
-		return *err
-	}
-	sorted := true
-	if len(v) > 3 && v[3].Type != TypeBlank {
-		if sorted, err = c.boolean(v[3]); err != nil {
-			return *err
+	x, col := v[0], v[2]
+	many := several(x) || several(col)
+	if !many {
+		if x = c.scalar(x); x.Type == TypeError {
+			return x
 		}
 	}
-	k := int(n)
-	if k < 1 {
-		return ErrValue
+	t := c.array(v[1])
+	sorted := true
+	var unsure *Value
+	if len(v) > 3 && v[3].Type != TypeBlank {
+		sorted, unsure = c.boolean(v[3])
 	}
 	keys := column(t, 0)
 	size := t.Cols
 	if across {
 		keys, size = row(t, 0), t.Rows
 	}
-	if k > size {
-		return ErrRef
-	}
-	var i int
 	if sorted {
-		i = approximate(keys, x, 1)
-	} else {
-		i = exact(keys, x, true, false)
+		keys = blankless(keys)
 	}
-	if i < 0 {
-		return ErrNA
+	find := func(x, col Value) Value {
+		if x.Type == TypeError {
+			return x
+		}
+		n, err := c.number(col)
+		if err != nil {
+			return *err
+		}
+		if unsure != nil {
+			return *unsure
+		}
+		k := int(n)
+		if k < 1 {
+			return ErrValue
+		}
+		if k > size {
+			return ErrRef
+		}
+		var i int
+		if sorted {
+			i = approximate(keys, x, 1)
+		} else {
+			i = exact(keys, x, true, false)
+		}
+		if i < 0 {
+			return ErrNA
+		}
+		if across {
+			return t.At(k-1, i)
+		}
+		return t.At(i, k-1)
 	}
-	if across {
-		return t.At(k-1, i)
+	if !many {
+		return find(x, col)
 	}
-	return t.At(i, k-1)
+	return c.zip(x, col, func(x, col Value) Value { return filled(find(x, col)) })
 }
 
 // same tells whether a key equals the value looked up: text without
@@ -439,6 +479,16 @@ func exact(keys []Value, x Value, wild, backwards bool) int {
 		}
 	}
 	return -1
+}
+
+// blankless is keys without their trailing blanks, which an approximate
+// match never takes: a formula looking up many values would otherwise walk
+// over them for each.
+func blankless(keys []Value) []Value {
+	for len(keys) > 0 && keys[len(keys)-1].Type == TypeBlank {
+		keys = keys[:len(keys)-1]
+	}
+	return keys
 }
 
 // comparable tells whether a key is of the kind of the value looked up,
