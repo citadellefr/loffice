@@ -49,6 +49,7 @@ class LofficeStrings {
   String get shapes => 'Formes';
   String get textBox => 'Zone de texte';
   String get documentText => 'Texte du document';
+  String cellText(String address) => 'Cellule $address';
   String get shapeFill => 'Remplissage de forme';
   String get shapeOutline => 'Contour de forme';
   String get noFill => 'Aucun remplissage';

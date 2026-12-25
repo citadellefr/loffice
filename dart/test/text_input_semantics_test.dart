@@ -278,7 +278,18 @@ void main() {
       // the field built by this frame has the focus at the next one
       await tester.pump();
       expect(focusedField(tester)!.value, '2');
+      expect(focusedField(tester)!.label, 'Cellule A1');
       acts(tester);
+
+      // the name follows the cell edited
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await settle(tester);
+      await tester.pump();
+      expect(focusedField(tester)!.label, 'Cellule B3');
       await finish(tester);
     });
 
