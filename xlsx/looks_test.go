@@ -109,6 +109,37 @@ func TestLooksStop(t *testing.T) {
 	}
 }
 
+// The formula of a rule is of array type, not an ordinary one: no range is
+// crossed with the row or column of the cell, and of an array the first value
+// counts, for every cell. See 3.2.4 "Formula Type" of
+// https://www.openoffice.org/sc/excelfileformat.pdf
+func TestLooksOfRanges(t *testing.T) {
+	tree, err := ot.NewTree(ot.Edit{
+		{Op: ot.OpNew, ID: "book", Type: "book", Key: "V"},
+		{Op: ot.OpNew, ID: "S1", Type: "sheet", Parent: "book", Key: "K", Attrs: ot.Values{
+			"name": json.RawMessage(`"Feuil1"`), conditionalKey: json.RawMessage(`[
+				{"ref":"B1:B3","type":"formula","pri":1,"f":["MATCH($A$1:$A$3,$D$1:$D$3,0)>0"],"style":{"font":{"b":true}}},
+				{"ref":"B1:B3","type":"formula","pri":2,"f":["MATCH($A$2:$A$3,$D$1:$D$3,0)>0"],"style":{"font":{"b":true}}},
+				{"ref":"B1:B3","type":"formula","pri":3,"f":["$A$1:$A$3=5"],"style":{"font":{"b":true}}},
+				{"ref":"B1:B3","type":"formula","pri":4,"f":["SUM(IF($A$1:$A$3>5,$A$1:$A$3,0))=16"],"style":{"font":{"b":true}}},
+				{"ref":"B1:B3","type":"formula","pri":5,"f":["MATCH($A1,$D$1:$D$3,0)>0"],"style":{"font":{"b":true}}}
+			]`),
+		}, Cells: []ot.Cell{
+			cell(1, 1, `{"v":5}`), cell(2, 1, `{"v":7}`), cell(3, 1, `{"v":9}`),
+			cell(1, 4, `{"v":5}`), cell(2, 4, `{"v":6}`), cell(3, 4, `{"v":9}`),
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	NewCalc(tree, formula.Options{})
+	for row, want := range []string{`{"r":[0,2,3,4]}`, `{"r":[0,2,3]}`, `{"r":[0,2,3,4]}`} {
+		if got := lookAt(tree, row+1, 2); got != want {
+			t.Errorf("B%d: got %s, want %s", row+1, got, want)
+		}
+	}
+}
+
 // The conditional formats of the corpus are read and calculated.
 func TestCorpusLooks(t *testing.T) {
 	rules, looks := 0, 0

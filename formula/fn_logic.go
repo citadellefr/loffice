@@ -40,7 +40,7 @@ func init() {
 				return ErrNA
 			}
 			for i := 0; i < len(args); i += 2 {
-				v := c.crossed(c.Eval(args[i]))
+				v := c.Eval(args[i])
 				if several(v) {
 					// The conditions before are single and false.
 					return c.cases(Value{}, v, args[i:], func(_, t Value) (bool, *Value) { return c.boolean(t) })
@@ -76,7 +76,7 @@ func init() {
 		"TRUE":  fn(0, 0, func(*Context, []Value) Value { return Boolean(true) }),
 		"FALSE": fn(0, 0, func(*Context, []Value) Value { return Boolean(false) }),
 		"SWITCH": {min: 3, max: 254, call: func(c *Context, args []Expr) Value {
-			x, rest := c.crossed(c.Eval(args[0])), args[1:]
+			x, rest := c.Eval(args[0]), args[1:]
 			match := func(x, v Value) (bool, *Value) {
 				switch {
 				case x.Type == TypeError:
@@ -92,13 +92,13 @@ func init() {
 				if !slices.ContainsFunc(t.Cells, func(v Value) bool { return v.Type != TypeError }) {
 					return x
 				}
-				return c.cases(x, c.crossed(c.Eval(rest[0])), rest, match)
+				return c.cases(x, c.Eval(rest[0]), rest, match)
 			}
 			if x = c.scalar(x); x.Type == TypeError {
 				return x
 			}
 			for len(rest) >= 2 {
-				v := c.crossed(c.Eval(rest[0]))
+				v := c.Eval(rest[0])
 				if several(v) {
 					// The cases before are single and did not match.
 					return c.cases(x, v, rest, match)
@@ -129,7 +129,7 @@ func init() {
 				}
 				return i, nil
 			}
-			index := c.crossed(c.Eval(args[0]))
+			index := c.Eval(args[0])
 			if !several(index) {
 				i, err := pick(index)
 				if err != nil {
@@ -309,7 +309,7 @@ func (c *Context) cases(x, test Value, args []Expr, passes func(x, test Value) (
 	open, left := Boolean(true), true
 	for left && len(args) >= 2 {
 		if len(vs) > 1 {
-			test = c.crossed(c.Eval(args[0]))
+			test = c.Eval(args[0])
 		}
 		taken := false
 		left = false
@@ -409,9 +409,7 @@ func is(f func(c *Context, v Value) bool) *function {
 func parity(want int) *function {
 	return &function{min: 1, max: 1, call: func(c *Context, args []Expr) Value {
 		v := c.Eval(args[0])
-		// Here + leaves a range as it is: only the formula tells.
-		plus, _ := args[0].(unaryExpr)
-		if v.Type == TypeRange && !singleCell(v) && plus.op != '+' {
+		if v.Type == TypeRange && !singleCell(v) {
 			return ErrValue
 		}
 		return c.mapValues(v, func(x Value) Value {

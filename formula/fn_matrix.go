@@ -7,7 +7,7 @@ import (
 
 func init() {
 	add(map[string]*function{
-		"MMULT": tables(2, 2, 0, 2, func(c *Context, v []Value) Value {
+		"MMULT": fn(2, 2, func(c *Context, v []Value) Value {
 			a, err := c.matrix(v[0])
 			if err != nil {
 				return *err
@@ -34,7 +34,7 @@ func init() {
 			}
 			return out.value()
 		}),
-		"MDETERM": tables(1, 1, 0, 1, func(c *Context, v []Value) Value {
+		"MDETERM": fn(1, 1, func(c *Context, v []Value) Value {
 			m, err := c.matrix(v[0])
 			if err != nil {
 				return *err
@@ -45,7 +45,7 @@ func init() {
 			d, _ := m.determinant()
 			return Num(d)
 		}),
-		"MINVERSE": tables(1, 1, 0, 1, func(c *Context, v []Value) Value {
+		"MINVERSE": fn(1, 1, func(c *Context, v []Value) Value {
 			m, err := c.matrix(v[0])
 			if err != nil {
 				return *err

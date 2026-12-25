@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -148,5 +149,108 @@ func TestSpillRoundTrip(t *testing.T) {
 	}
 	if got := string(json.RawMessage(third.Node(firstSheet(third).ID).Grid.Cell(1, 1))); got != want[[2]int{1, 1}] {
 		t.Errorf("A1 after two saves: %s", got)
+	}
+}
+
+// A formula typed is a dynamic one: saved and opened again, it keeps its
+// result, for only those another reading may change carry cm.
+func TestTypedFormulasReopened(t *testing.T) {
+	data, err := os.ReadFile("../testdata/xlsx/blank.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, tree, err := Open(data, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := firstSheet(tree).ID
+	c := NewCalc(tree, formula.Options{})
+	var values []ot.Cell
+	for r := 1; r <= 5; r++ {
+		values = append(values, cell(r, 1, fmt.Sprintf(`{"v":%d}`, r)), cell(r, 2, fmt.Sprintf(`{"v":%d}`, 10*r)))
+	}
+	formulas := []struct {
+		row, col int
+		f        string
+		fa, v    string
+	}{
+		{3, 8, "SUM(IF(A1:A5>2,B1:B5,0))", "H3", "120"},
+		{1, 9, "A1:A5+100", "I1:I5", "101"},
+		{3, 10, "SUM(A1:A5)", "", "15"},
+		{3, 11, "A1+1", "", "2"},
+		{3, 12, "SUMPRODUCT(A1:A5*B1:B5)", "", "550"},
+		{9, 13, "SUM(VLOOKUP(A1:A5,A1:B5,2,0))", "M9", "150"},
+	}
+	for _, x := range formulas {
+		values = append(values, cell(x.row, x.col, fmt.Sprintf(`{"f":%q}`, x.f)))
+	}
+	e := ot.Edit{{Op: ot.OpCel, ID: id, Cells: values}}
+	apply(t, d, tree, e)
+	c.Follow(e, nil)
+	saved, err := d.Save(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2, again, err := Open(saved, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id = firstSheet(again).ID
+	check := func(when string, tree *ot.Tree) {
+		t.Helper()
+		for _, x := range formulas {
+			want := fmt.Sprintf(`{"f":%q,"v":%s}`, x.f, x.v)
+			if x.fa != "" {
+				want = fmt.Sprintf(`{"cm":1,"f":%q,"fa":%q,"v":%s}`, x.f, x.fa, x.v)
+			}
+			got := strings.ReplaceAll(string(tree.Node(firstSheet(tree).ID).Grid.Cell(x.row, x.col)), `\u003e`, ">")
+			if got != want {
+				t.Errorf("%s: %s, want %s", when, got, want)
+			}
+		}
+	}
+	check("typed", tree)
+	check("opened again", again)
+
+	// every formula calculated again, away from its value then back to it
+	c = NewCalc(again, formula.Options{})
+	for _, v := range []string{`{"v":7}`, `{"v":1}`} {
+		e := ot.Edit{{Op: ot.OpCel, ID: id, Cells: []ot.Cell{cell(1, 1, v)}}}
+		apply(t, d2, again, e)
+		c.Follow(e, nil)
+		if got := string(again.Node(id).Grid.Cell(3, 10)); v == `{"v":7}` && !strings.Contains(got, `"v":21`) {
+			t.Errorf("J3 not calculated: %s", got)
+		}
+	}
+	check("calculated again", again)
+	if got := string(again.Node(id).Grid.Cell(5, 9)); got != `{"v":105}` {
+		t.Errorf("I5 calculated again: %s", got)
+	}
+}
+
+// The marks of a dynamic formula follow the formula typed over it.
+func TestTypedFormulaMarks(t *testing.T) {
+	tree, c := spillTree(t)
+	for r := 1; r <= 3; r++ {
+		edit(t, tree, c, ot.Edit{{Op: ot.OpCel, ID: "S1", Cells: []ot.Cell{cell(r, 2, fmt.Sprintf(`{"v":%d}`, r))}}})
+	}
+	for _, x := range [][2]string{
+		{"B1:B3+1", `{"cm":1,"f":"B1:B3+1","fa":"A1:A3","v":2}|{"v":3}`},
+		{"1+1", `{"f":"1+1","v":2}|`},
+		{"SUM(B1:B3+1)", `{"cm":1,"f":"SUM(B1:B3+1)","fa":"A1","v":9}|`},
+		{"SUM(B1:B3*2)", `{"cm":1,"f":"SUM(B1:B3*2)","fa":"A1","v":12}|`},
+		{"SUM(B1:B3)", `{"f":"SUM(B1:B3)","v":6}|`},
+		{"B1:B3", `{"cm":1,"f":"B1:B3","fa":"A1:A3","v":1}|{"v":2}`},
+		{"SUM(B1:B3+1)", `{"cm":1,"f":"SUM(B1:B3+1)","fa":"A1","v":9}|`},
+	} {
+		edit(t, tree, c, ot.Edit{{Op: ot.OpCel, ID: "S1", Cells: []ot.Cell{cell(1, 1, fmt.Sprintf(`{"f":%q}`, x[0]))}}})
+		if got := cells(t, tree, 1, 1, 2); got != x[1] {
+			t.Errorf("%s: %s, want %s", x[0], got, x[1])
+		}
+	}
+	// the cell moves with a row inserted above it
+	edit(t, tree, c, ot.Edit{{Op: ot.OpIns, ID: "S1", Dim: ot.DimRows, At: 1, N: 1}})
+	if got, want := cells(t, tree, 1, 2), `{"cm":1,"f":"SUM(B2:B4+1)","fa":"A2","v":9}`; got != want {
+		t.Errorf("moved: %s, want %s", got, want)
 	}
 }
