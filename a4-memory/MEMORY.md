@@ -8,7 +8,10 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m264** loffice : aucun tag de version ne doit être posé ni publié sans l'accord transmis par sys:main/orchestra. — _orchestra_
 
 ### corpus/
-- **m256** 📌 loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
+- **m256** 📌 (à_revérifier) loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
+
+### formula/eval.go
+- **m274** Moteur de formules loffice : une formule héritée (ni dynamique ni matricielle, Context.implicit) garde l'intersection implicite. Une fonction qui prend une valeur d'un argument doit passer par c.crossed (plage directe réduite à la ligne/colonne) ; un argument pris en tableau se calcule par c.whole ou tables(min,max,first,end,…). Le tester par l'Engine (s.set), un Context nu ne le voit pas. — _ag2, t78_
 
 ## piège
 
@@ -40,7 +43,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ## contrat
 
 ### formula/budget.go
-- **m262** loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
+- **m262** (à_revérifier) loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
 
 ### formula/fn_logic.go
 - **m261** loffice, paquet formula (t76, 25/12/2026) : IF, IFERROR et IFNA combinent condition, branches et repli élément par élément (combine, partagé avec zip) ; chaque branche est évaluée au plus une fois, seulement si une cellule la prend, et une branche non évaluée n'agrandit pas le résultat. — _ag1, t76_
@@ -54,7 +57,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ## décision
 
 ### (général)
-- **m260** Le cache de build Go du poste est dans /data/go-build depuis le 25/12/2026 (accord de l'humain ; `go env -w GOCACHE=/data/go-build`, écrit dans ~/.config/go/env, valable pour tous les builds Go du compte), après 4 alertes disque en 3 jours sur /. Le vider ne libère donc plus rien sur / : sur une alerte a4, chercher ailleurs ce qui a grossi. Si /data manque de place, le vider sans redemander, mais seulement quand aucun build ne tourne (`pgrep -x 'go|compile|link'`), car il est partagé avec les autres systèmes. Revenir en arrière : `go env -u GOCACHE`. — _orchestra_
+- **m260** (dormante : jamais utile, 0/8) Le cache de build Go du poste est dans /data/go-build depuis le 25/12/2026 (accord de l'humain ; `go env -w GOCACHE=/data/go-build`, écrit dans ~/.config/go/env, valable pour tous les builds Go du compte), après 4 alertes disque en 3 jours sur /. Le vider ne libère donc plus rien sur / : sur une alerte a4, chercher ailleurs ce qui a grossi. Si /data manque de place, le vider sans redemander, mais seulement quand aucun build ne tourne (`pgrep -x 'go|compile|link'`), car il est partagé avec les autres systèmes. Revenir en arrière : `go env -u GOCACHE`. — _orchestra_
 
 ### CHANGELOG.md
 - **m257** (à_revérifier) (dormante : jamais utile, 0/8) loffice n'a plus de CHANGELOG.md ni de dart/README.md (ménage md « strict minimum » demandé par l'humain, t74, 22/12/2026) : ne pas les recréer ; l'historique des versions est dans git et les tags. — _ag1, t74_
