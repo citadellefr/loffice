@@ -13,7 +13,7 @@ class _NoInsertSession extends DocSession {
   _NoInsertSession(super.connect);
 
   @override
-  bool edit(Edit edit) => edit.changes.any((c) => c.kind == ChangeKind.insert) ? false : super.edit(edit);
+  bool edit(Edit edit, {bool continues = false}) => edit.changes.any((c) => c.kind == ChangeKind.insert) ? false : super.edit(edit, continues: continues);
 }
 
 const _existing = {
