@@ -187,6 +187,28 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('undoes a burst of typing at once, a pause starting another step', (tester) async {
+      await open(tester, fixture('docx/par-known-styles'), editor);
+      await clickText(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      final before = text();
+      beforeField();
+      await key(tester, LogicalKeyboardKey.keyA, 'a');
+      await key(tester, LogicalKeyboardKey.keyB, 'b');
+      // the history reads the real clock
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 900)));
+      await key(tester, LogicalKeyboardKey.keyC, 'c');
+      await settle(tester);
+      expect(text(), 'abc$before');
+      session.undo();
+      await settle(tester);
+      expect(text(), 'ab$before');
+      session.undo();
+      await settle(tester);
+      expect(text(), before);
+      await finish(tester);
+    });
+
     testWidgets('shows no field when read-only', (tester) async {
       await open(tester, fixture('docx/par-known-styles'), editor, readOnly: true);
       final before = text();
