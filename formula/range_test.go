@@ -91,10 +91,10 @@ func measure(t *testing.T, b Book, f string) (Value, time.Duration, uint64) {
 func TestHugeArrays(t *testing.T) {
 	b := smallBook()
 	for _, tc := range []struct{ f, want string }{
-		{"MUNIT(100000)", "#NUM!"},
+		{"MUNIT(100000)", "#VALUE!"},
 		{"SEQUENCE(100000,100000)", "#NUM!"},
 		{"MAKEARRAY(100000,100000,LAMBDA(r,c,r))", "#NUM!"},
-		{"SUM(MUNIT(100000))", "#NUM!"},
+		{"SUM(MUNIT(100000))", "#VALUE!"},
 		{"A1:XFD1048576*1", "#NUM!"},
 		{"SUM(A1:XFD1048576*1)", "#NUM!"},
 		{"COUNT(A1:XFD1048576*1)", "#NUM!"},

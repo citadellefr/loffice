@@ -65,12 +65,8 @@ func init() {
 				return *err
 			}
 			n = math.Trunc(n)
-			if n < 1 {
+			if n < 1 || n*n > maxCells {
 				return ErrValue
-			}
-			if n*n > maxCells {
-				c.exceed()
-				return ErrNum
 			}
 			m := newMatrix(int(n), int(n))
 			for i := range m.rows {

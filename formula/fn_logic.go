@@ -2,6 +2,7 @@ package formula
 
 import (
 	"math"
+	"slices"
 )
 
 func init() {
@@ -11,7 +12,19 @@ func init() {
 			if !several(cond) {
 				return c.branch(cond, args)
 			}
-			return c.combine([]Value{cond, c.choice(true, args), c.choice(false, args)}, func(v []Value) Value {
+			t := c.grid(cond)
+			// A branch no cell takes is not calculated: its size is not
+			// known, and does not stretch the result.
+			var branches [2]Value
+			for i, b := range []bool{true, false} {
+				if slices.ContainsFunc(t.Cells, func(v Value) bool {
+					is, err := c.boolean(v)
+					return err == nil && is == b
+				}) {
+					branches[i] = c.choice(b, args)
+				}
+			}
+			return c.combine([]Value{{Type: TypeArray, Arr: t}, branches[0], branches[1]}, func(v []Value) Value {
 				b, err := c.boolean(v[0])
 				if err != nil {
 					return *err
@@ -195,10 +208,15 @@ func (c *Context) choice(cond bool, args []Expr) Value {
 }
 
 // instead is the first argument, the second in place of the errors caught:
-// calculated once for an array, and only when needed for a single value.
+// calculated once at most, and only when there is one. As for IF, it does
+// not stretch the result otherwise.
 func (c *Context) instead(args []Expr, caught func(Value) bool) Value {
 	v := c.Eval(args[0])
 	if several(v) {
+		v = Value{Type: TypeArray, Arr: c.grid(v)}
+		if !slices.ContainsFunc(v.Arr.Cells, caught) {
+			return v
+		}
 		return c.combine([]Value{v, c.Eval(args[1])}, func(v []Value) Value {
 			if caught(v[0]) {
 				return v[1]
