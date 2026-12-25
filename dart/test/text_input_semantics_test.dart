@@ -3,11 +3,13 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loffice/loffice.dart';
+import 'package:loffice/src/excel/sheet_view.dart';
 import 'package:loffice/src/powerpoint/deck.dart';
 import 'package:loffice/src/powerpoint/slide_canvas.dart';
 import 'package:loffice/src/powerpoint/slide_painter.dart';
@@ -278,7 +280,18 @@ void main() {
       // the field built by this frame has the focus at the next one
       await tester.pump();
       expect(focusedField(tester)!.value, '2');
+      expect(focusedField(tester)!.label, 'Cellule A1');
       acts(tester);
+
+      // the name follows the cell edited
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await settle(tester);
+      await tester.pump();
+      expect(focusedField(tester)!.label, 'Cellule B3');
       await finish(tester);
     });
 
@@ -293,6 +306,36 @@ void main() {
       await settle(tester);
       expect(cell(1, 1), 'aéb');
       expect(cell(2, 1), isNull);
+      await finish(tester);
+    });
+
+    testWidgets('keeps an accent composed right after a double click', (tester) async {
+      await open(tester, workbook(), editor);
+      final view = tester.state<SheetViewState>(find.byType(SheetView));
+      final a1 = tester.getTopLeft(find.byType(SheetView)) + Offset(view.screenX(1) + 20, view.screenY(1) + 8);
+      await tester.tapAt(a1);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tapAt(a1);
+      // a key before the field of the cell is there, then a dead key once it is
+      beforeField();
+      await key(tester, LogicalKeyboardKey.keyD, 'd');
+      await tester.pump();
+      await tester.pump();
+      pageFieldFocused = true;
+      final typed = tester.testTextInput.editingState!['text'] as String;
+      for (final accent in ['^', 'ê']) {
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: '$typed$accent',
+            selection: TextSelection.collapsed(offset: typed.length + 1),
+            composing: TextRange(start: typed.length, end: typed.length + 1),
+          ),
+        );
+        await tester.pump();
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(cell(1, 1), '2dê');
       await finish(tester);
     });
 

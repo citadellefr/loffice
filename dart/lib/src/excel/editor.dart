@@ -1515,19 +1515,23 @@ class _SpreadsheetEditorState extends State<SpreadsheetEditor> {
       child: Material(
         color: Colors.white,
         shape: const Border.fromBorderSide(BorderSide(color: Color(0xFF217346), width: 2)),
-        child: TextField(
-          controller: _text,
-          focusNode: _cellFocus,
-          maxLines: null,
-          style: TextStyle(
-            fontFamily: substituteFont(f.name),
-            package: widget.fonts,
-            fontSize: f.size * 4 / 3 * _zoom,
-            fontWeight: f.bold ? FontWeight.bold : FontWeight.normal,
-            fontStyle: f.italic ? FontStyle.italic : FontStyle.normal,
-            color: Colors.black,
+        // what a screen reader calls the field
+        child: Semantics(
+          label: _s.cellText(cellName(_editCell.$1, _editCell.$2)),
+          child: TextField(
+            controller: _text,
+            focusNode: _cellFocus,
+            maxLines: null,
+            style: TextStyle(
+              fontFamily: substituteFont(f.name),
+              package: widget.fonts,
+              fontSize: f.size * 4 / 3 * _zoom,
+              fontWeight: f.bold ? FontWeight.bold : FontWeight.normal,
+              fontStyle: f.italic ? FontStyle.italic : FontStyle.normal,
+              color: Colors.black,
+            ),
+            decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none, contentPadding: EdgeInsets.fromLTRB(3, 2, 3, 0)),
           ),
-          decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none, contentPadding: EdgeInsets.fromLTRB(3, 2, 3, 0)),
         ),
       ),
     );
