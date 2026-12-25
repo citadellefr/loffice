@@ -111,6 +111,11 @@ func (c *Context) eval(e Expr) Value {
 		case '@':
 			return c.scalar(x)
 		case '+':
+			// Nothing changes but that several cells are no reference any
+			// more, which ISEVEN tells: see parity.
+			if several(x) {
+				return c.mapValues(x, func(v Value) Value { return v })
+			}
 			return x
 		}
 		return c.mapValues(x, func(v Value) Value {

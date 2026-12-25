@@ -63,6 +63,19 @@ func TestOrdinaryFormulas(t *testing.T) {
 		{"H9", "SUM(ROW(A2:A5))", "2"},
 		{"H9", "SUM({1,2,3}+1)", "9"}, // only a range is crossed
 
+		// Class A: the whole ranges, and what is calculated of them.
+		{"H9", "SUM(MMULT(A1:B2,A1:B2))", "693"},
+		{"H9", "SUM(MMULT(A1:B2*1,A1:B2+0))", "693"},
+		{"H9", "MDETERM(A1:B2)", "0"},
+		{"H9", "MDETERM(A1:B2+{1,0;0,0})", "20"},
+		{"H9", "SUM(MINVERSE(A1:B2+{1,0;0,0}))", "0.5"},
+		{"H9", "SUMXMY2(A1:A5,B1:B5)", "4455"},
+		{"H9", "SUMXMY2(A1:A5*10,B1:B5+1)", "5"},
+		{"H9", "SUMX2MY2(A1:A5,B1:B5)", "-5445"},
+		{"H9", "SUMX2MY2(A1:A5*10,B1:B5*2)", "-16500"},
+		{"H9", "SUMX2PY2(A1:A5,B1:B5)", "5555"},
+		{"H9", "SUMX2PY2(A1:A5*10,B1:B5*2)", "27500"},
+
 		// The condition is of class V, crossed, and the branches of class R,
 		// given whole.
 		{"H3", "SUM(IF(A1:A5>2,B1:B5,0))", "150"},

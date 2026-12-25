@@ -409,9 +409,7 @@ func is(f func(c *Context, v Value) bool) *function {
 func parity(want int) *function {
 	return &function{min: 1, max: 1, call: func(c *Context, args []Expr) Value {
 		v := c.Eval(args[0])
-		// Here + leaves a range as it is: only the formula tells.
-		plus, _ := args[0].(unaryExpr)
-		if v.Type == TypeRange && !singleCell(v) && plus.op != '+' {
+		if v.Type == TypeRange && !singleCell(v) {
 			return ErrValue
 		}
 		return c.mapValues(v, func(x Value) Value {
