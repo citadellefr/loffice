@@ -76,7 +76,7 @@ func init() {
 			}
 			return Str(text)
 		}},
-		"HYPERLINK": fn(1, 2, func(c *Context, v []Value) Value {
+		"HYPERLINK": byValue(1, 2, func(c *Context, v []Value) Value {
 			if len(v) > 1 {
 				return c.scalar(v[1])
 			}
@@ -104,7 +104,7 @@ func init() {
 			}
 			return c.info(strings.ToLower(kind))
 		})),
-		"VALUETOTEXT": fn(1, 2, func(c *Context, v []Value) Value {
+		"VALUETOTEXT": byValue(1, 2, func(c *Context, v []Value) Value {
 			strict, err := c.textFormat(v)
 			if err != nil {
 				return *err
@@ -115,35 +115,48 @@ func init() {
 			}
 			return Str(s)
 		}),
-		"ARRAYTOTEXT": fn(1, 2, func(c *Context, v []Value) Value {
-			strict, err := c.textFormat(v)
-			if err != nil {
-				return *err
-			}
+		// The array is read once, and written once for each format asked.
+		"ARRAYTOTEXT": {min: 1, max: 2, prepare: func(c *Context, v []Value) func(v []Value) Value {
 			t := c.array(v[0])
-			var b strings.Builder
-			if strict {
-				b.WriteByte('{')
-			}
-			for i := range t.Rows {
-				for j := range t.Cols {
-					switch {
-					case j > 0 && strict:
-						b.WriteByte(',')
-					case j > 0 || i > 0 && !strict:
-						b.WriteString(", ")
-					case i > 0:
-						b.WriteByte(';')
-					}
-					x, _ := c.display(t.At(i, j), strict)
-					b.WriteString(x)
+			var done [2]*Value // concise, strict
+			return func(v []Value) Value {
+				strict, err := c.textFormat(v)
+				if err != nil {
+					return *err
 				}
+				way := 0
+				if strict {
+					way = 1
+				}
+				if done[way] != nil {
+					return *done[way]
+				}
+				var b strings.Builder
+				if strict {
+					b.WriteByte('{')
+				}
+				for i := range t.Rows {
+					for j := range t.Cols {
+						switch {
+						case j > 0 && strict:
+							b.WriteByte(',')
+						case j > 0 || i > 0 && !strict:
+							b.WriteString(", ")
+						case i > 0:
+							b.WriteByte(';')
+						}
+						x, _ := c.display(t.At(i, j), strict)
+						b.WriteString(x)
+					}
+				}
+				if strict {
+					b.WriteByte('}')
+				}
+				all := Str(b.String())
+				done[way] = &all
+				return all
 			}
-			if strict {
-				b.WriteByte('}')
-			}
-			return Str(b.String())
-		}),
+		}},
 		"LENB":   byteFunction("LEN", 1, 1),
 		"LEFTB":  byteFunction("LEFT", 1, 2),
 		"RIGHTB": byteFunction("RIGHT", 1, 2),

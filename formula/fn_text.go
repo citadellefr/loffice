@@ -3,9 +3,11 @@ package formula
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // maxText is the longest text a cell holds.
@@ -13,7 +15,7 @@ const maxText = 32767
 
 func init() {
 	add(map[string]*function{
-		"CONCATENATE": fn(1, 255, func(c *Context, v []Value) Value {
+		"CONCATENATE": byValue(1, 255, func(c *Context, v []Value) Value {
 			var b strings.Builder
 			for _, x := range v {
 				s, err := c.text(x)
@@ -69,7 +71,7 @@ func init() {
 		}},
 		"LEFT":  cut(func(u []uint16, n int) []uint16 { return u[:min(n, len(u))] }),
 		"RIGHT": cut(func(u []uint16, n int) []uint16 { return u[len(u)-min(n, len(u)):] }),
-		"MID": fn(3, 3, func(c *Context, v []Value) Value {
+		"MID": byValue(3, 3, func(c *Context, v []Value) Value {
 			s, err := c.text(v[0])
 			if err != nil {
 				return *err
@@ -129,7 +131,7 @@ func init() {
 				return r
 			}, s)
 		}),
-		"SUBSTITUTE": fn(3, 4, func(c *Context, v []Value) Value {
+		"SUBSTITUTE": byValue(3, 4, func(c *Context, v []Value) Value {
 			var s [3]string
 			for i := range s {
 				t, err := c.text(v[i])
@@ -162,7 +164,7 @@ func init() {
 			}
 			return textResult(s[0][:at] + s[2] + s[0][at+len(s[1]):])
 		}),
-		"REPLACE": fn(4, 4, func(c *Context, v []Value) Value {
+		"REPLACE": byValue(4, 4, func(c *Context, v []Value) Value {
 			s, err := c.text(v[0])
 			if err != nil {
 				return *err
@@ -189,7 +191,7 @@ func init() {
 		}),
 		"FIND":   find(false),
 		"SEARCH": find(true),
-		"REPT": fn(2, 2, func(c *Context, v []Value) Value {
+		"REPT": byValue(2, 2, func(c *Context, v []Value) Value {
 			s, err := c.text(v[0])
 			if err != nil {
 				return *err
@@ -203,7 +205,7 @@ func init() {
 			}
 			return textResult(strings.Repeat(s, int(n)))
 		}),
-		"EXACT": fn(2, 2, func(c *Context, v []Value) Value {
+		"EXACT": byValue(2, 2, func(c *Context, v []Value) Value {
 			a, err := c.text(v[0])
 			if err != nil {
 				return *err
@@ -244,20 +246,19 @@ func init() {
 			}
 			return Num(float64([]rune(s)[0]))
 		}),
-		"T": fn(1, 1, func(c *Context, v []Value) Value {
-			x := c.scalar(v[0])
+		"T": referenced(func(x Value) Value {
 			switch x.Type {
 			case TypeText, TypeError:
 				return x
 			}
 			return Str("")
 		}),
-		"TEXT": fn(2, 2, func(c *Context, v []Value) Value {
+		"TEXT": formatting(2, 2, func(c *Context, v []Value, parse func(string) *Format) Value {
 			code, err := c.text(v[1])
 			if err != nil {
 				return *err
 			}
-			f := ParseFormat(c.Locale.invariant(code))
+			f := parse(c.Locale.invariant(code))
 			x := c.scalar(v[0])
 			switch x.Type {
 			case TypeError:
@@ -273,7 +274,7 @@ func init() {
 			}
 			return textResult(c.Locale.Format(x.Num, f, c.Date1904))
 		}),
-		"NUMBERVALUE": fn(1, 3, func(c *Context, v []Value) Value {
+		"NUMBERVALUE": byValue(1, 3, func(c *Context, v []Value) Value {
 			s, err := c.text(v[0])
 			if err != nil {
 				return *err
@@ -299,7 +300,7 @@ func init() {
 			}
 			return Num(n)
 		}),
-		"FIXED": fn(1, 3, func(c *Context, v []Value) Value {
+		"FIXED": formatting(1, 3, func(c *Context, v []Value, parse func(string) *Format) Value {
 			n, err := c.number(v[0])
 			if err != nil {
 				return *err
@@ -324,9 +325,9 @@ func init() {
 				code += "." + strings.Repeat("0", min(int(d), 127))
 			}
 			n = roundWith(n, int(d), math.Round)
-			return Str(c.Locale.Format(n, ParseFormat(code), c.Date1904))
+			return Str(c.Locale.Format(n, parse(code), c.Date1904))
 		}),
-		"DOLLAR": fn(1, 2, func(c *Context, v []Value) Value {
+		"DOLLAR": formatting(1, 2, func(c *Context, v []Value, parse func(string) *Format) Value {
 			n, err := c.number(v[0])
 			if err != nil {
 				return *err
@@ -347,27 +348,27 @@ func init() {
 			} else {
 				code = `"` + c.Locale.Currency + `"` + code + `;("` + c.Locale.Currency + `"` + code + ")"
 			}
-			return Str(c.Locale.Format(n, ParseFormat(code), c.Date1904))
+			return Str(c.Locale.Format(n, parse(code), c.Date1904))
 		}),
 		"TEXTBEFORE": around(true),
 		"TEXTAFTER":  around(false),
-	})
-	functions["VALUE"] = fn(1, 1, func(c *Context, v []Value) Value {
-		x := c.scalar(v[0])
-		switch x.Type {
-		case TypeNumber, TypeError:
-			return x
-		case TypeBlank:
-			return Num(0)
-		case TypeBool:
+		"VALUE": byValue(1, 1, func(c *Context, v []Value) Value {
+			x := c.scalar(v[0])
+			switch x.Type {
+			case TypeNumber, TypeError:
+				return x
+			case TypeBlank:
+				return Num(0)
+			case TypeBool:
+				return ErrValue
+			}
+			s := strings.TrimSpace(x.Str)
+			s = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, c.Locale.Currency), c.Locale.Currency))
+			if n, ok := c.parseNumber(s); ok {
+				return Num(n)
+			}
 			return ErrValue
-		}
-		s := strings.TrimSpace(x.Str)
-		s = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, c.Locale.Currency), c.Locale.Currency))
-		if n, ok := c.parseNumber(s); ok {
-			return Num(n)
-		}
-		return ErrValue
+		}),
 	})
 }
 
@@ -398,9 +399,26 @@ func text1Value(f func(string) Value) *function {
 	})
 }
 
+// formatting is a function writing numbers with format codes, taken value
+// by value. parse reads a code, and keeps the last one read: many values are
+// most often written with one.
+func formatting(min, max int, f func(c *Context, v []Value, parse func(string) *Format) Value) *function {
+	return &function{min: min, max: max, prepare: func(c *Context, _ []Value) func(v []Value) Value {
+		var last string
+		var read *Format
+		parse := func(code string) *Format {
+			if read == nil || code != last {
+				last, read = code, ParseFormat(code)
+			}
+			return read
+		}
+		return func(v []Value) Value { return f(c, v, parse) }
+	}}
+}
+
 // cut is LEFT and RIGHT: n characters, 1 when left out.
 func cut(f func(u []uint16, n int) []uint16) *function {
-	return fn(1, 2, func(c *Context, v []Value) Value {
+	return byValue(1, 2, func(c *Context, v []Value) Value {
 		s, err := c.text(v[0])
 		if err != nil {
 			return *err
@@ -420,7 +438,7 @@ func cut(f func(u []uint16, n int) []uint16) *function {
 
 // find is FIND and SEARCH, which ignores case and takes wildcards.
 func find(search bool) *function {
-	return fn(2, 3, func(c *Context, v []Value) Value {
+	return byValue(2, 3, func(c *Context, v []Value) Value {
 		what, err := c.text(v[0])
 		if err != nil {
 			return *err
@@ -447,7 +465,8 @@ func find(search bool) *function {
 				at = loc[0]
 			}
 		case search:
-			at = strings.Index(strings.ToLower(rest), strings.ToLower(what))
+			rest = strings.ToLower(rest) // letter for letter, so counted the same
+			at = strings.Index(rest, strings.ToLower(what))
 		default:
 			at = strings.Index(rest, what)
 		}
@@ -459,63 +478,93 @@ func find(search bool) *function {
 }
 
 // around is TEXTBEFORE and TEXTAFTER: the text before or after the n-th
-// delimiter, counted from the end when n is negative.
+// delimiter, counted from the end when n is negative. The delimiters are
+// taken together, the other arguments value by value.
 func around(before bool) *function {
-	return fn(2, 6, func(c *Context, v []Value) Value {
-		s, err := c.text(v[0])
-		if err != nil {
-			return *err
-		}
-		d, err := c.text(v[1])
-		if err != nil {
-			return *err
-		}
-		n := 1.0
-		if len(v) > 2 && v[2].Type != TypeBlank {
-			if n, err = c.number(v[2]); err != nil {
-				return *err
-			}
-		}
-		fold := false
-		if len(v) > 3 && v[3].Type != TypeBlank {
-			m, err := c.number(v[3])
+	return &function{min: 2, max: 6, prepare: func(c *Context, v []Value) func(v []Value) Value {
+		delims, bad := c.delimiters(v, 1)
+		return func(v []Value) Value {
+			s, err := c.text(v[0])
 			if err != nil {
 				return *err
 			}
-			fold = m == 1
-		}
-		if n == 0 || d == "" {
-			return ErrValue
-		}
-		hay, needle := s, d
-		if fold {
-			hay, needle = strings.ToLower(s), strings.ToLower(d)
-		}
-		var at []int
-		for i := 0; ; {
-			j := strings.Index(hay[i:], needle)
-			if j < 0 {
-				break
+			if bad != nil {
+				return *bad
 			}
-			at = append(at, i+j)
-			i += j + len(needle)
-		}
-		k := int(n)
-		if k < 0 {
-			k = len(at) + k + 1
-		}
-		if k < 1 || k > len(at) {
-			if len(v) > 5 {
-				return v[5]
+			n := 1.0
+			if len(v) > 2 && v[2].Type != TypeBlank {
+				if n, err = c.number(v[2]); err != nil {
+					return *err
+				}
 			}
-			return ErrNA
+			fold := false
+			if len(v) > 3 && v[3].Type != TypeBlank {
+				m, err := c.number(v[3])
+				if err != nil {
+					return *err
+				}
+				fold = m == 1
+			}
+			if n == 0 || delims == nil {
+				return ErrValue
+			}
+			at := cuts(s, delims, fold)
+			k := int(n)
+			if k < 0 {
+				k = len(at) + k + 1
+			}
+			if k < 1 || k > len(at) {
+				if len(v) > 5 {
+					return v[5]
+				}
+				return ErrNA
+			}
+			if before {
+				return Str(s[:at[k-1][0]])
+			}
+			return Str(s[at[k-1][1]:])
 		}
-		i := at[k-1]
-		if before {
-			return Str(s[:i])
+	}}
+}
+
+// cuts are the starts and ends of the delimiters in s, the longest where
+// several begin together, ignoring case when fold is set.
+func cuts(s string, delims []string, fold bool) [][2]int {
+	hay := s
+	if fold {
+		hay = strings.ToLower(s)
+		delims = slices.Clone(delims)
+		for i, d := range delims {
+			delims[i] = strings.ToLower(d)
 		}
-		return Str(s[i+len(d):])
-	})
+	}
+	// i goes through hay and at through the same letters of s: some are
+	// longer or shorter in lower case.
+	i, at := 0, 0
+	next := func() {
+		_, n := utf8.DecodeRuneInString(hay[i:])
+		_, m := utf8.DecodeRuneInString(s[at:])
+		i, at = i+n, at+m
+	}
+	var out [][2]int
+	for i < len(hay) {
+		n := 0
+		for _, d := range delims {
+			if len(d) > n && strings.HasPrefix(hay[i:], d) {
+				n = len(d)
+			}
+		}
+		if n == 0 {
+			next()
+			continue
+		}
+		start := at
+		for end := i + n; i < end; {
+			next()
+		}
+		out = append(out, [2]int{start, at})
+	}
+	return out
 }
 
 // wildcardFind is the pattern of SEARCH, which finds text anywhere.

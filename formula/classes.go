@@ -283,7 +283,7 @@ func (r *reading) call(x callExpr, forced bool) (Expr, kind) {
 				if n, ok := x.args[max(i-1, 0)].(nameExpr); ok && x.name == "LET" && i%2 != 0 && r.names != nil {
 					r.names[strings.ToUpper(n.name)] = given
 				}
-			case c == 't' && given == array:
+			case (c == 't' || x.name == "N" || x.name == "T") && given == array:
 				k = array
 			case defined, choosing[x.name] && (x.name != "XLOOKUP" || i > 1):
 				k = max(k, given)
