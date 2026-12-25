@@ -216,19 +216,17 @@ func TestSharedStringsCorpus(t *testing.T) {
 			t.Errorf("%s: %d strings read of %d", f, len(d.sst.items), len(sst.Items))
 		}
 		if strings.HasSuffix(f, "poi/FormulaEvalTestData_Copy.xlsx") {
-			proof = true
 			for _, sheet := range tree.Children("book") {
 				if str(sheet, "name") == "EverythingTests" {
+					proof = true
 					if got := texts(t, sheet)["M7"]; got != "alphanum" {
 						t.Errorf("EverythingTests!M7 is %q, want alphanum", got)
 					}
-					return
 				}
 			}
-			t.Error("no sheet EverythingTests")
 		}
 	}
 	if !proof {
-		t.Error("poi/FormulaEvalTestData_Copy.xlsx not read")
+		t.Error("sheet EverythingTests of poi/FormulaEvalTestData_Copy.xlsx not read")
 	}
 }
