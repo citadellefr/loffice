@@ -19,6 +19,9 @@ func init() {
 			if a.cols != b.rows {
 				return ErrValue
 			}
+			if !c.room(a.rows * b.cols) {
+				return ErrNum
+			}
 			out := newMatrix(a.rows, b.cols)
 			for i := range a.rows {
 				for j := range b.cols {

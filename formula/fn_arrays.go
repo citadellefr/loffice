@@ -31,7 +31,7 @@ func init() {
 			if rows < t.Rows || cols < t.Cols {
 				return ErrValue
 			}
-			if rows*cols > maxCells {
+			if c.exceeds(rows*cols, maxCells) {
 				return ErrNum
 			}
 			pad := padding(c, v, 3)
@@ -90,8 +90,11 @@ func init() {
 			for _, l := range grid {
 				width = max(width, len(l))
 			}
-			if width == 0 || len(grid)*width > maxCells {
+			if width == 0 {
 				return ErrCalc
+			}
+			if c.exceeds(len(grid)*width, maxCells) {
+				return ErrNum
 			}
 			out := slices.Repeat([]Value{pad}, len(grid)*width)
 			for i, l := range grid {
@@ -178,6 +181,7 @@ func (c *Context) choose(v []Value, byCol bool) Value {
 		return *err
 	}
 	all := lines(t, byCol)
+	width := len(t.Cells) / len(all)
 	var picked [][]Value
 	for _, a := range v[1:] {
 		for _, x := range c.array(a).Cells {
@@ -190,6 +194,9 @@ func (c *Context) choose(v []Value, byCol bool) Value {
 			}
 			if k < 1 || k > len(all) {
 				return ErrValue
+			}
+			if !c.room(width) || c.exceeds((len(picked)+1)*width, maxSize) {
+				return ErrNum
 			}
 			picked = append(picked, all[k-1])
 		}
@@ -209,7 +216,7 @@ func (c *Context) stack(v []Value, across bool) Value {
 		} else {
 			rows, cols = rows+ts[i].Rows, max(cols, ts[i].Cols)
 		}
-		if rows*cols > maxCells {
+		if c.exceeds(rows*cols, maxCells) {
 			return ErrNum
 		}
 	}
@@ -291,7 +298,7 @@ func (c *Context) wrap(v []Value, byCol bool) Value {
 	}
 	pad := padding(c, v, 2)
 	size := (len(t.Cells) + n - 1) / n
-	if size*n > maxCells {
+	if c.exceeds(size*n, maxCells) {
 		return ErrNum
 	}
 	var ls [][]Value

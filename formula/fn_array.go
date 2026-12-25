@@ -264,6 +264,7 @@ func (c *Context) dimensions(v []Value) (int, int, *Value) {
 	case rows == 0 || cols == 0:
 		return 0, 0, &ErrCalc
 	case rows*cols > maxCells:
+		c.exceed()
 		return 0, 0, &ErrNum
 	}
 	return int(rows), int(cols), nil

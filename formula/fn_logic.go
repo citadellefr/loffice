@@ -2,16 +2,42 @@ package formula
 
 import (
 	"math"
+	"slices"
 )
 
 func init() {
 	add(map[string]*function{
 		"IF": {min: 1, max: 3, call: func(c *Context, args []Expr) Value {
 			cond := c.Eval(args[0])
-			if cond.Type == TypeArray || cond.Type == TypeRange && !singleCell(cond) {
-				return c.mapValues(cond, func(v Value) Value { return c.branch(v, args) })
+			if !several(cond) {
+				return c.branch(cond, args)
 			}
-			return c.branch(cond, args)
+			t := c.grid(cond)
+			// A branch no cell takes is not calculated: its size is not
+			// known, and does not stretch the result.
+			var branches [2]Value
+			for i, b := range []bool{true, false} {
+				if slices.ContainsFunc(t.Cells, func(v Value) bool {
+					is, err := c.boolean(v)
+					return err == nil && is == b
+				}) {
+					branches[i] = c.choice(b, args)
+				}
+			}
+			return c.combine([]Value{{Type: TypeArray, Arr: t}, branches[0], branches[1]}, func(v []Value) Value {
+				b, err := c.boolean(v[0])
+				if err != nil {
+					return *err
+				}
+				x := v[2]
+				if b {
+					x = v[1]
+				}
+				if x.Type == TypeBlank {
+					return Num(0)
+				}
+				return x
+			})
 		}},
 		"IFS": {min: 2, max: 254, call: func(c *Context, args []Expr) Value {
 			if len(args)%2 != 0 {
@@ -29,20 +55,10 @@ func init() {
 			return ErrNA
 		}},
 		"IFERROR": {min: 2, max: 2, call: func(c *Context, args []Expr) Value {
-			return c.mapValues(c.Eval(args[0]), func(v Value) Value {
-				if v.Type == TypeError {
-					return c.Eval(args[1])
-				}
-				return v
-			})
+			return c.instead(args, func(v Value) bool { return v.Type == TypeError })
 		}},
 		"IFNA": {min: 2, max: 2, call: func(c *Context, args []Expr) Value {
-			return c.mapValues(c.Eval(args[0]), func(v Value) Value {
-				if v.Type == TypeError && v.Str == ErrNA.Str {
-					return c.Eval(args[1])
-				}
-				return v
-			})
+			return c.instead(args, func(v Value) bool { return v.Type == TypeError && v.Str == ErrNA.Str })
 		}},
 		"AND": logical(func(n, t int) bool { return t == n }),
 		"OR":  logical(func(n, t int) bool { return t > 0 }),
@@ -157,30 +173,64 @@ func init() {
 	})
 }
 
+// several tells whether a value is an array or a range of several values.
+func several(v Value) bool {
+	return v.Type == TypeRange && !singleCell(v) || v.Type == TypeArray && v.Arr.Rows*v.Arr.Cols > 1
+}
+
 func singleCell(v Value) bool {
 	return len(v.Refs) == 1 && v.Refs[0].R1 == v.Refs[0].R2 && v.Refs[0].C1 == v.Refs[0].C2
 }
 
+// branch is what IF gives for a single condition: only the branch it takes
+// is calculated.
 func (c *Context) branch(cond Value, args []Expr) Value {
 	b, err := c.boolean(cond)
 	if err != nil {
 		return *err
 	}
-	switch {
-	case b && len(args) > 1:
-		if _, missing := args[1].(missingExpr); missing {
-			return Num(0)
-		}
-		return c.Eval(args[1])
-	case b:
-		return Boolean(true)
-	case len(args) > 2:
-		if _, missing := args[2].(missingExpr); missing {
-			return Num(0)
-		}
-		return c.Eval(args[2])
+	return c.choice(b, args)
+}
+
+// choice calculates the branch IF takes for a condition.
+func (c *Context) choice(cond bool, args []Expr) Value {
+	i := 2
+	if cond {
+		i = 1
 	}
-	return Boolean(false)
+	if i >= len(args) {
+		return Boolean(cond)
+	}
+	if _, missing := args[i].(missingExpr); missing {
+		return Num(0)
+	}
+	return c.Eval(args[i])
+}
+
+// instead is the first argument, the second in place of the errors caught:
+// calculated once at most, and only when there is one. As for IF, it does
+// not stretch the result otherwise.
+func (c *Context) instead(args []Expr, caught func(Value) bool) Value {
+	v := c.Eval(args[0])
+	if several(v) {
+		v = Value{Type: TypeArray, Arr: c.grid(v)}
+		if !slices.ContainsFunc(v.Arr.Cells, caught) {
+			return v
+		}
+		return c.combine([]Value{v, c.Eval(args[1])}, func(v []Value) Value {
+			if caught(v[0]) {
+				return v[1]
+			}
+			return v[0]
+		})
+	}
+	if v = c.deref(v); v.Type == TypeArray {
+		v = v.Arr.Cells[0]
+	}
+	if caught(v) {
+		return c.Eval(args[1])
+	}
+	return v
 }
 
 // logical is AND, OR and XOR: whether they hold for n values of which t

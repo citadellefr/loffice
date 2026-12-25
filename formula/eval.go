@@ -42,6 +42,7 @@ type Context struct {
 	// functions being calculated within one another.
 	vars  *variable
 	calls int
+	budget
 }
 
 // ErrUnsupported is what a formula gives when it calls a function the
@@ -52,8 +53,34 @@ var ErrUnsupported = Err("#UNSUPPORTED")
 const maxDepth = 64
 
 // Eval calculates a formula in its cell. The result may be an array, or a
-// reference when the formula is one.
+// reference when the formula is one. A formula that spends its budget is
+// #NUM! as a whole, whatever its functions make of the error.
 func (c *Context) Eval(e Expr) Value {
+	outer := !c.running
+	if outer {
+		c.budget = budget{running: true}
+	}
+	if c.over {
+		return ErrNum
+	}
+	before := c.held
+	v := c.eval(e)
+	c.running = !outer
+	// The arrays made on the way to a value are free once it is known, but
+	// for those a LAMBDA keeps; a name gives an array already counted.
+	if _, name := e.(nameExpr); !name && v.Type != TypeLambda {
+		c.held = before
+		if v.Type == TypeArray {
+			c.hold(len(v.Arr.Cells))
+		}
+	}
+	if c.over {
+		return ErrNum
+	}
+	return v
+}
+
+func (c *Context) eval(e Expr) Value {
 	switch e := e.(type) {
 	case numberExpr:
 		return Num(float64(e))
@@ -278,10 +305,11 @@ func (c *Context) table(a Area3) *Table {
 		filled, _ := c.Book.Size(a.Sheet)
 		held = min(rows, max(filled-a.R1+2, 1))
 		if h := (Area3{a.Sheet, Area{R1: a.R1, R2: a.R1 + held - 1, C1: a.C1, C2: a.C2}}); held*cols > maxCells && !c.crowded(h) {
+			c.exceed()
 			return &Table{Rows: 1, Cols: 1, Cells: []Value{ErrNum}}
 		}
 	}
-	t := newTable(rows, cols, held)
+	t := c.newTable(rows, cols, held)
 	if t == nil {
 		return &Table{Rows: 1, Cols: 1, Cells: []Value{ErrNum}}
 	}
@@ -315,10 +343,10 @@ const maxCells = 1 << 20
 const maxSize = 1 << 22
 
 // newTable is a table of rows by columns whose Cells hold the first held
-// rows, or nil past maxSize cells. It alone makes tables that span more
-// cells than they hold.
-func newTable(rows, cols, held int) *Table {
-	if rows*cols > maxSize {
+// rows, or nil past maxSize cells or the budget of the formula. It alone
+// makes tables that span more cells than they hold.
+func (c *Context) newTable(rows, cols, held int) *Table {
+	if c.exceeds(rows*cols, maxSize) || !c.hold(held*cols) {
 		return nil
 	}
 	return &Table{Rows: rows, Cols: cols, Cells: make([]Value, held*cols)}
@@ -437,6 +465,7 @@ func (c *Context) boolean(v Value) (bool, *Value) {
 func (c *Context) array(v Value) *Table {
 	t := c.grid(v)
 	if len(t.Cells) < t.Rows*t.Cols {
+		c.exceed()
 		return &Table{Rows: 1, Cols: 1, Cells: []Value{ErrNum}}
 	}
 	return t
@@ -476,12 +505,14 @@ func (c *Context) mapValues(v Value, f func(Value) Value) Value {
 		return f(c.deref(v))
 	}
 	t := c.grid(v)
-	out := newTable(t.Rows, t.Cols, t.held())
+	out := c.newTable(t.Rows, t.Cols, t.held())
 	if out == nil {
 		return ErrNum
 	}
 	for i, x := range t.Cells {
-		out.Cells[i] = f(x)
+		if out.Cells[i] = c.write(f(x)); c.over {
+			return ErrNum
+		}
 	}
 	return Value{Type: TypeArray, Arr: out}
 }
@@ -490,25 +521,45 @@ func (c *Context) mapValues(v Value, f func(Value) Value) Value {
 // array: a single row or column is repeated along the other's, cells past
 // the smaller are #N/A.
 func (c *Context) zip(x, y Value, f func(a, b Value) Value) Value {
-	single := func(v Value) bool {
-		return v.Type != TypeArray && (v.Type != TypeRange || len(v.Refs) == 1 && v.Refs[0].R1 == v.Refs[0].R2 && v.Refs[0].C1 == v.Refs[0].C2)
-	}
+	single := func(v Value) bool { return v.Type != TypeArray && !several(v) }
 	if single(x) && single(y) {
 		return f(c.deref(x), c.deref(y))
 	}
-	a, b := c.grid(x), c.grid(y)
-	rows, cols := max(a.Rows, b.Rows), max(a.Cols, b.Cols)
-	held := min(rows, max(changing(a, rows), changing(b, rows)))
-	if held*cols > max(maxCells, len(a.Cells)+len(b.Cells)) {
+	return c.combine([]Value{x, y}, func(v []Value) Value { return c.write(f(v[0], v[1])) })
+}
+
+// combine is the array of what f gives for the values at each place of
+// several arrays, stretched to the largest as zip does.
+func (c *Context) combine(vs []Value, f func(v []Value) Value) Value {
+	ts := make([]*Table, len(vs))
+	rows, cols, cells := 0, 0, 0
+	for i, v := range vs {
+		if v.Type == TypeLambda {
+			v = ErrCalc
+		}
+		ts[i] = c.grid(v)
+		rows, cols, cells = max(rows, ts[i].Rows), max(cols, ts[i].Cols), cells+len(ts[i].Cells)
+	}
+	held := 0
+	for _, t := range ts {
+		held = max(held, min(rows, changing(t, rows)))
+	}
+	if c.exceeds(held*cols, max(maxCells, cells)) {
 		return ErrNum
 	}
-	out := newTable(rows, cols, held)
+	out := c.newTable(rows, cols, held)
 	if out == nil {
 		return ErrNum
 	}
+	at := make([]Value, len(ts))
 	for i := range held {
 		for j := range cols {
-			out.Cells[i*cols+j] = f(stretched(a, i, j), stretched(b, i, j))
+			for k, t := range ts {
+				at[k] = stretched(t, i, j)
+			}
+			if out.Cells[i*cols+j] = f(at); c.over {
+				return ErrNum
+			}
 		}
 	}
 	return Value{Type: TypeArray, Arr: out}
@@ -558,7 +609,7 @@ func (c *Context) binary(e binaryExpr) Value {
 			if err != nil {
 				return *err
 			}
-			return Str(s + t)
+			return textResult(s + t)
 		})
 	case "=", "<>", "<", ">", "<=", ">=":
 		return c.zip(x, y, func(a, b Value) Value {
