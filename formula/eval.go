@@ -37,7 +37,10 @@ type Context struct {
 	// written for another cell, as those of conditional formats are for
 	// the first cell they format.
 	MoveRows, MoveCols int
-	depth              int
+	// implicit is set on a formula neither dynamic nor an array one: see
+	// crossed.
+	implicit bool
+	depth    int
 	// vars are the names LET and LAMBDA give values, and calls the LAMBDA
 	// functions being calculated within one another.
 	vars  *variable
@@ -379,6 +382,26 @@ func (c *Context) scalar(v Value) Value {
 	case TypeLambda:
 		return ErrCalc
 	}
+	return v
+}
+
+// crossed is an argument a function takes one value of: a formula neither
+// dynamic nor an array one takes, from a range given there, the cell on its
+// own row or column.
+func (c *Context) crossed(v Value) Value {
+	if c.implicit && v.Type == TypeRange {
+		return c.scalar(v)
+	}
+	return v
+}
+
+// whole calculates an argument a function takes as a table: what is within
+// is not crossed with the formula's cell.
+func (c *Context) whole(e Expr) Value {
+	implicit := c.implicit
+	c.implicit = false
+	v := c.Eval(e)
+	c.implicit = implicit
 	return v
 }
 

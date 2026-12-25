@@ -11,8 +11,9 @@ func init() {
 	add(map[string]*function{
 		"VLOOKUP": fn(3, 4, func(c *Context, v []Value) Value { return c.tableLookup(v, false) }),
 		"HLOOKUP": fn(3, 4, func(c *Context, v []Value) Value { return c.tableLookup(v, true) }),
-		"LOOKUP": fn(2, 3, func(c *Context, v []Value) Value {
-			x, many := v[0], several(v[0])
+		"LOOKUP": tables(2, 3, 1, 3, func(c *Context, v []Value) Value {
+			x := c.crossed(v[0])
+			many := several(x)
 			if !many {
 				if x = c.scalar(x); x.Type == TypeError {
 					return x
@@ -45,7 +46,8 @@ func init() {
 			return c.mapValues(x, func(x Value) Value { return filled(find(x)) })
 		}),
 		"MATCH": fn(2, 3, func(c *Context, v []Value) Value {
-			x, many := v[0], several(v[0])
+			x := c.crossed(v[0])
+			many := several(x)
 			if !many {
 				if x = c.scalar(x); x.Type == TypeError {
 					return x
@@ -162,7 +164,7 @@ func init() {
 			}
 			return find(c.scalar(v[0]))
 		}},
-		"INDEX": fn(2, 4, func(c *Context, v []Value) Value {
+		"INDEX": tables(2, 4, 0, 1, func(c *Context, v []Value) Value {
 			var n [3]float64
 			for i := range n {
 				if i+1 < len(v) && v[i+1].Type != TypeBlank {
@@ -396,7 +398,7 @@ func vector(t *Table) []Value {
 
 // tableLookup is VLOOKUP, or HLOOKUP when across.
 func (c *Context) tableLookup(v []Value, across bool) Value {
-	x, col := v[0], v[2]
+	x, col := c.crossed(v[0]), c.crossed(v[2])
 	many := several(x) || several(col)
 	if !many {
 		if x = c.scalar(x); x.Type == TypeError {

@@ -1,6 +1,7 @@
 package formula
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -344,5 +345,56 @@ func budgeted(t *testing.T, most uint64, cases []budgetCase) {
 			t.Errorf("%s allocated %d MB", tc.f, n>>20)
 		}
 		t.Logf("%s: %v, %d MB", tc.f, d, n>>20)
+	}
+}
+
+// A formula neither dynamic nor an array one, as loaded from an old file,
+// takes from a range given for one value the cell on its own row.
+func TestChoicesAndLookupsCrossed(t *testing.T) {
+	s, e := newSource()
+	for cell, v := range map[string]int{
+		"A1": 1, "A2": 2, "A3": 3,
+		"D1": 1, "D2": 2, "D3": 3, "E1": 10, "E2": 20, "E3": 30,
+		"F1": 1, "F2": 1, "F3": 2, "G1": 0, "G2": 0, "G3": 1,
+	} {
+		s.set(e, cell, v)
+	}
+	for _, x := range []struct{ cell, f, want string }{
+		{"K3", `VLOOKUP(A:A,D:E,2,FALSE)`, "30"},
+		{"K2", `VLOOKUP(3,D1:E3,F1:F3,FALSE)`, "3"},
+		{"L2", `MATCH(A:A,D:D,0)`, "2"},
+		{"M3", `LOOKUP(A:A,D1:D3,E1:E3)`, "30"},
+		{"N3", `SWITCH(A1:A3,1,"a",2,"b",3,"c")`, `"c"`},
+		{"N2", `SWITCH(2,A1:A3,"x","no")`, `"x"`},
+		{"O3", `CHOOSE(A1:A3,"a","b","c")`, `"c"`},
+		{"P3", `IFS(G1:G3,"yes",TRUE,"no")`, `"yes"`},
+		{"Q3", `IFS(TRUE,A1:A3)`, "3"},
+		// What is taken as a table is not crossed.
+		{"R3", `SUMPRODUCT(--ISNUMBER(MATCH(A1:A3,D1:D3,0)))`, "3"},
+		{"S3", `SUM(INDEX(ISNUMBER(MATCH(A1:A3,D1:D3,0))*1,0))`, "3"},
+		{"T3", `LOOKUP(2,1/ISNUMBER(MATCH(A1:A3,D1:D3,0)),E1:E3)`, "30"},
+		{"U3", `VLOOKUP(3,CHOOSE({1,2},D:D,E:E),2,FALSE)`, "30"},
+	} {
+		s.set(e, x.cell, "="+x.f)
+		r, c, _ := ParseCell(x.cell)
+		if got := s.cells[[3]int{0, r, c}].show(); got != x.want {
+			t.Errorf("%s =%s: %s, want %s", x.cell, x.f, got, x.want)
+		}
+	}
+	// The same formulas typed in give one result per cell.
+	for _, x := range []struct{ cell, f, want string }{
+		{"H1", `VLOOKUP(A1:A3,D1:E3,2,FALSE)`, "10 20 30"},
+		{"I1", `MATCH(A1:A3,D1:D3,0)`, "1 2 3"},
+		{"J1", `LOOKUP(A1:A3,D1:D3,E1:E3)`, "10 20 30"},
+		{"V1", `SWITCH(A1:A3,1,"a",2,"b",3,"c")`, `"a" "b" "c"`},
+		{"W1", `CHOOSE(A1:A3,"a","b","c")`, `"a" "b" "c"`},
+		{"X1", `IFS(G1:G3,"yes",TRUE,"no")`, `"no" "no" "yes"`},
+	} {
+		s.dynamic(e, x.cell, x.f)
+		_, c, _ := ParseCell(x.cell)
+		got := fmt.Sprint(s.cells[[3]int{0, 1, c}].show(), " ", s.cells[[3]int{0, 2, c}].show(), " ", s.cells[[3]int{0, 3, c}].show())
+		if got != x.want {
+			t.Errorf("%s =%s: %s, want %s", x.cell, x.f, got, x.want)
+		}
 	}
 }

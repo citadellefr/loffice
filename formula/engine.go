@@ -1003,7 +1003,8 @@ func (e *Engine) eval(cf *cellFormula) {
 	cf.busy = true
 	e.stack = append(e.stack, cf)
 	c := &Context{Book: (*engineBook)(e), Sheet: p.Sheet, Row: p.Row, Col: p.Col, Locale: e.opt.Locale,
-		Now: e.opt.Now(), Rand: e.opt.Rand, Date1904: e.opt.Date1904}
+		Now: e.opt.Now(), Rand: e.opt.Rand, Date1904: e.opt.Date1904,
+		implicit: !cf.dynamic && cf.array == nil}
 	e.fill(cf, c, c.Eval(cf.expr))
 	e.stack = e.stack[:len(e.stack)-1]
 	cf.busy, cf.done = false, true
