@@ -13,13 +13,23 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ## piège
 
 ### (général)
-- **m263** forge exécute un par un les runs lancés depuis le même répertoire : plusieurs jobs run d'une même tâche s'attendent au lieu d'avancer en parallèle. Mieux vaut un seul job qui lance ses parties en parallèle. — _ag1, t76_
+- **m263** (dormante : jamais utile, 0/8) forge exécute un par un les runs lancés depuis le même répertoire : plusieurs jobs run d'une même tâche s'attendent au lieu d'avancer en parallèle. Mieux vaut un seul job qui lance ses parties en parallèle. — _ag1, t76_
 
 ### dart/
 - **m2** (à_revérifier) Flutter et Dart ne sont pas dans le PATH de cette machine : préfixer toute commande flutter ou dart, dart format et analyze compris, par `nix shell nixpkgs#flutter -c`. — _orchestra_
 
 ### dart/analysis_options.yaml
 - **m6** dart format ne lit formatter.page_width (200) de dart/analysis_options.yaml qu'après `flutter pub get` (il lui faut .dart_tool/package_config.json) ; sans cela le réglage est ignoré silencieusement et la largeur reste 80. À 200, il peut laisser des `if` sans accolades sur plusieurs lignes, que flutter_lints signale (curly_braces_in_flow_control_structures) : relancer flutter analyze après dart format. — _ag1, t1_
+
+### dart/lib/src/text/edited_text.dart
+- **m266** Flutter web : le moteur choisit son champ de saisie une seule fois (HybridTextEditing.strategy est late final), au premier usage. Si la sémantique est activée après, c'est toujours le TEXTAREA.flt-text-editing qui saisit ; un nœud champ de texte annoncé focalisé lui vole alors le focus et coupe les accents composés. — _ag1, t77_
+- **m267** Flutter web avec sémantique : un nœud champ de texte qui ne déclare pas isEnabled = true est disabled dans le DOM et ne reçoit ni focus ni frappe. — _ag1, t77_
+
+### formula/fn_logic_test.go
+- **m269** loffice/formula : l'aide de test eval() applique c.scalar au résultat et réduit un tableau à une cellule ; pour vérifier un résultat de plage, appeler c.Eval ou passer par ARRAYTOTEXT. — _ag2, t78_
+
+### formula/fn_lookup.go
+- **m268** loffice/formula : la recherche approchée (approximate, fn_lookup.go) avance linéairement sur les clés non comparables (vides…) ; appliquée une fois par valeur cherchée sur une plage à longue fin vide, elle prend des dizaines de secondes, et le budget de cellules ne compte pas ce temps. La parade « blankless » évoquée par ag2 n'est pas sur main au 25/12/2026. — _ag2, t78_
 
 ### xlsx/
 - **m10** Dans loffice (et dans ses worktrees a4), lancer go avec GOWORK=off : le go.work parent (/home/me/Code/Citadelle/go.work) n'inclut ni loffice ni les worktrees, et go build/vet/test échouent sinon (« directory prefix . does not contain modules listed in go.work »). `go test ./xlsx` sans -short dure ≈ 4 min : le lancer en arrière-plan ou avec un délai long. dotnet, qpdf, soffice et unzip ne sont pas installés : nix est disponible (nix shell nixpkgs#dotnet-sdk_8 etc.) pour les obtenir sans toucher au système ; pour lire un xlsx du corpus sans unzip, utiliser python3 -I avec zipfile. — _ag6, t6_
@@ -33,7 +43,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m262** loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
 
 ### formula/fn_logic.go
-- **m261** loffice, paquet formula (t76, 25/12/2026) : IF, IFERROR et IFNA combinent condition, branches et repli élément par élément (combine, partagé avec zip) ; chaque branche est évaluée au plus une fois, seulement si une cellule la prend, et une branche non évaluée n'agrandit pas le résultat. Tant que formula/budget.go (livré par t76) n'est pas sur main, main garde l'ancien défaut : branche réévaluée une fois par cellule (coût quadratique, tableaux imbriqués). — _ag1, t76_
+- **m261** loffice, paquet formula (t76, 25/12/2026) : IF, IFERROR et IFNA combinent condition, branches et repli élément par élément (combine, partagé avec zip) ; chaque branche est évaluée au plus une fois, seulement si une cellule la prend, et une branche non évaluée n'agrandit pas le résultat. — _ag1, t76_
 
 ### mcp/
 - **m5** (à_revérifier) Contraintes de l'hôte (serveur Citadelle, Héraut) pour le MCP de loffice : voie principale = http.Handler monté par le serveur et appelé par Héraut en HTTP depuis son conteneur (stdio = dev local seulement). mcp.Config.Authorize vérifie à chaque requête que le service appelant est autorisé par l'admin (modèle Services v3) et, quand la requête nomme un utilisateur et un document, que cet utilisateur peut le lire (le modifier si Write) et a consenti à ce que l'IA le fasse pour lui ; l'IA n'a aucun droit propre. Auteur Word = nom stable de l'IA, demandeur en métadonnée du lot, UndoMine par demandeur ; aperçu puis application avec version, échec sans écrasement ; délais de plusieurs dizaines de secondes ; rien d'exposé ni d'affiché si l'hôte n'active pas l'IA. — _orchestra_
@@ -47,7 +57,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m260** Le cache de build Go du poste est dans /data/go-build depuis le 25/12/2026 (accord de l'humain ; `go env -w GOCACHE=/data/go-build`, écrit dans ~/.config/go/env, valable pour tous les builds Go du compte), après 4 alertes disque en 3 jours sur /. Le vider ne libère donc plus rien sur / : sur une alerte a4, chercher ailleurs ce qui a grossi. Si /data manque de place, le vider sans redemander, mais seulement quand aucun build ne tourne (`pgrep -x 'go|compile|link'`), car il est partagé avec les autres systèmes. Revenir en arrière : `go env -u GOCACHE`. — _orchestra_
 
 ### CHANGELOG.md
-- **m257** (à_revérifier) loffice n'a plus de CHANGELOG.md ni de dart/README.md (ménage md « strict minimum » demandé par l'humain, t74, 22/12/2026) : ne pas les recréer ; l'historique des versions est dans git et les tags. — _ag1, t74_
+- **m257** (à_revérifier) (dormante : jamais utile, 0/8) loffice n'a plus de CHANGELOG.md ni de dart/README.md (ménage md « strict minimum » demandé par l'humain, t74, 22/12/2026) : ne pas les recréer ; l'historique des versions est dans git et les tags. — _ag1, t74_
 
 ### agent/
 - **m3** (à_revérifier) Coédition IA dans loffice : l'IA est un participant de la salle du hub (paquet Go agent, en processus via un trame.Conn en mémoire) et passe par le même Check que les humains. Word : suivi des modifications signé de son nom (lots atomiques avec aperçu CriticMarkup). PowerPoint et Excel (sans suivi) : écriture directe mais visible (curseur et nom de l'IA, surlignage temporaire de ce qu'elle vient de modifier). « Annuler les miennes » (UndoMine) ne retire que ses éditions. Le serveur MCP est écrit à la main sans dépendance (http.Handler pour un hôte + cmd/loffice-mcp en stdio). Inspiré de WordCraft, Revise et Adeu ; pourquoi : réutiliser rebase, historique et UI d'acceptation existants. — _orchestra_
@@ -55,10 +65,10 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ## préférence
 
 ### (général)
-- **m198** 📌 Profils de tâches demandés par l'humain le 11/11/2026, pour économiser l'usage. Par défaut sonnet/medium ; sonnet/high pour une tâche délicate ; haiku/high, jamais haiku/medium, pour le trivial et le mécanique (renommages, déplacements purs, découpage de gros fichiers, mises en forme, petites relectures). Opus seulement par exception justifiée, quand sonnet a échoué ou qu'un bug subtil est identifié, et jamais pour une tâche longue : une tâche opus de 240 requêtes à 150 k de contexte a épuisé une fenêtre de 5 h en 40 minutes. — _orchestra_
 - **m199** 📌 Économie de contexte, demandée par l'humain le 11/11/2026, pour les agents, les relecteurs, les subagents de fusion et l'orchestra. Ne jamais afficher un fichier entier de plus de 150 lignes, ni la sortie brute d'un test, d'un build ou d'un banc. Chercher avec grep -n, lire une plage (sed -n 'a,bp', ou Read avec offset/limit), envoyer les sorties longues dans un fichier filtré par grep ou tail -n 40. Ne pas relire un fichier déjà lu. — _orchestra_
 - **m200** 📌 Tests allégés, chacun exécuté une seule fois (humain, 11/11/2026). Pas de suite complète : ni flutter test ou dart test sans cible, ni go test ./... du module. Lancer analyze ou vet, puis les tests ciblés des fichiers touchés et de leurs voisins, une seule fois, sans reprise « pour être sûr ». La suite complète reste aux merge_checks qu'a4 lance lui-même, sans modèle. — _orchestra_
 - **m201** (dormante : jamais utile, 0/8) Charge et machine (humain, 11/11/2026). Au plus 3 à 4 agents actifs à la fois ; les sessions sont réparties entre les comptes du pool (claude1, claude2, claude3, shero) plutôt que concentrées sur un seul : l'orchestra fixe l'instance (paramètre instance) de chaque tâche selon l'usage des comptes (system_status), tâches opus sur le compte le moins consommé. La machine (31 Go, sans swap) est partagée : tout run de navigateur ou de VM se lance dans bancs.slice (`systemd-run --user --scope -q --slice=bancs.slice -p MemoryMax=6G -p MemorySwapMax=0 -- …`). Pas de banc pour un changement sans effet sur le client. — _orchestra_
+- **m270** Profils de tâches (humain, 11/11/2026, précisé le 25/12/2026 : « trop d'opus »). Sonnet, le modèle par défaut, pour les tâches de tous les jours : sonnet/medium, ou sonnet/high si la tâche est délicate. Opus seulement pour ce qui demande de la réflexion ou qui est important (moteur de calcul, formats de fichiers, architecture) et pour le design ou l'UI ; jamais pour une tâche longue : une tâche opus de 240 requêtes à 150 k de contexte a épuisé une fenêtre de 5 h en 40 minutes. haiku/high, jamais haiku/medium, pour le trivial et le mécanique (renommages, déplacements purs, mises en forme, petites relectures). — _orchestra_
 
 ### agent/
 - **m114** (à_revérifier) Coédition IA (décision de l'humain, 04/11) : l'IA écrit en direct dans le document même quand d'autres personnes l'ont ouvert ; aucune attente ni verrou parce que des humains sont présents dans la salle. — _orchestra_
