@@ -72,7 +72,8 @@ var classes = map[string]string{
 
 	"NPV": "vr", "XNPV": "vr", "IRR": "av", "MIRR": "av", "XIRR": "rrv",
 	"FVSCHEDULE": "vr", "SERIESSUM": "vvvr",
-	"NETWORKDAYS": "vvr", "NETWORKDAYS.INTL": "vvrr", "WORKDAY": "vvr", "WORKDAY.INTL": "vvrr",
+	"NETWORKDAYS": "ttr", "NETWORKDAYS.INTL": "tttr", "WORKDAY": "ttr", "WORKDAY.INTL": "tttr",
+	"EDATE": "t", "EOMONTH": "t", "WEEKNUM": "t", "YEARFRAC": "t",
 
 	"ROW": "r", "COLUMN": "r", "ROWS": "r", "COLUMNS": "r", "AREAS": "r", "SHEET": "r", "SHEETS": "r",
 	"FORMULATEXT": "r", "ISFORMULA": "r", "ISREF": "r", "CELL": "vr", "N": "r", "T": "r",

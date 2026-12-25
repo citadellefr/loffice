@@ -260,7 +260,7 @@ func parseTime(s string) (float64, bool) {
 
 func init() {
 	add(map[string]*function{
-		"DATE": fn(3, 3, func(c *Context, v []Value) Value {
+		"DATE": byValue(3, 3, func(c *Context, v []Value) Value {
 			var n [3]float64
 			for i := range n {
 				x, err := c.number(v[i])
@@ -271,7 +271,7 @@ func init() {
 			}
 			return c.date(int(n[0]), int(n[1]), int(n[2]))
 		}),
-		"TIME": fn(3, 3, func(c *Context, v []Value) Value {
+		"TIME": byValue(3, 3, func(c *Context, v []Value) Value {
 			var n [3]float64
 			for i := range n {
 				x, err := c.number(v[i])
@@ -316,34 +316,14 @@ func init() {
 			_, _, s := timeOfDay(n)
 			return Num(float64(s))
 		}),
-		"WEEKDAY": fn(1, 2, func(c *Context, v []Value) Value {
-			n, err := c.serialOf(v[0])
-			if err != nil {
-				return *err
-			}
-			kind := 1.0
-			if len(v) > 1 && v[1].Type != TypeBlank {
-				if kind, err = c.number(v[1]); err != nil {
-					return *err
-				}
-			}
+		"WEEKDAY": dayKindFunction(func(c *Context, n, kind float64) Value {
 			w, ok := weekday(c.weekday(n), int(kind))
 			if !ok {
 				return ErrNum
 			}
 			return Num(float64(w))
 		}),
-		"WEEKNUM": fn(1, 2, func(c *Context, v []Value) Value {
-			n, err := c.serialOf(v[0])
-			if err != nil {
-				return *err
-			}
-			kind := 1.0
-			if len(v) > 1 && v[1].Type != TypeBlank {
-				if kind, err = c.number(v[1]); err != nil {
-					return *err
-				}
-			}
+		"WEEKNUM": dayKindFunction(func(c *Context, n, kind float64) Value {
 			if kind == 21 {
 				return Num(float64(c.isoWeek(n)))
 			}
@@ -357,14 +337,14 @@ func init() {
 			offset := (c.weekday(jan1) - start + 7) % 7
 			return Num(math.Floor((math.Floor(n)-jan1+float64(offset))/7) + 1)
 		}),
-		"ISOWEEKNUM": fn(1, 1, func(c *Context, v []Value) Value {
+		"ISOWEEKNUM": byValue(1, 1, func(c *Context, v []Value) Value {
 			n, err := c.serialOf(v[0])
 			if err != nil {
 				return *err
 			}
 			return Num(float64(c.isoWeek(n)))
 		}),
-		"EDATE": fn(2, 2, func(c *Context, v []Value) Value {
+		"EDATE": byValue(2, 2, func(c *Context, v []Value) Value {
 			n, err := c.serialOf(v[0])
 			if err != nil {
 				return *err
@@ -383,7 +363,7 @@ func init() {
 			}
 			return c.date(y, m, min(d.d, daysIn(y, m)))
 		}),
-		"EOMONTH": fn(2, 2, func(c *Context, v []Value) Value {
+		"EOMONTH": byValue(2, 2, func(c *Context, v []Value) Value {
 			n, err := c.serialOf(v[0])
 			if err != nil {
 				return *err
@@ -395,7 +375,7 @@ func init() {
 			d := dayOf(n, c.Date1904)
 			return c.date(d.y, d.m+int(math.Trunc(k))+1, 0)
 		}),
-		"DAYS": fn(2, 2, func(c *Context, v []Value) Value {
+		"DAYS": byValue(2, 2, func(c *Context, v []Value) Value {
 			end, err := c.serialOf(v[0])
 			if err != nil {
 				return *err
@@ -406,7 +386,7 @@ func init() {
 			}
 			return Num(math.Floor(end) - math.Floor(start))
 		}),
-		"DATEDIF": fn(3, 3, func(c *Context, v []Value) Value {
+		"DATEDIF": byValue(3, 3, func(c *Context, v []Value) Value {
 			a, err := c.serialOf(v[0])
 			if err != nil {
 				return *err
@@ -424,7 +404,7 @@ func init() {
 			}
 			return datedif(dayOf(a, c.Date1904), dayOf(b, c.Date1904), math.Floor(b)-math.Floor(a), strings.ToUpper(unit))
 		}),
-		"DAYS360": fn(2, 3, func(c *Context, v []Value) Value {
+		"DAYS360": byValue(2, 3, func(c *Context, v []Value) Value {
 			a, err := c.serialOf(v[0])
 			if err != nil {
 				return *err
@@ -441,7 +421,7 @@ func init() {
 			}
 			return Num(days360(dayOf(a, c.Date1904), dayOf(b, c.Date1904), european))
 		}),
-		"DATEVALUE": fn(1, 1, func(c *Context, v []Value) Value {
+		"DATEVALUE": byValue(1, 1, func(c *Context, v []Value) Value {
 			s, err := c.text(v[0])
 			if err != nil {
 				return *err
@@ -452,7 +432,7 @@ func init() {
 			}
 			return Num(math.Floor(n))
 		}),
-		"TIMEVALUE": fn(1, 1, func(c *Context, v []Value) Value {
+		"TIMEVALUE": byValue(1, 1, func(c *Context, v []Value) Value {
 			s, err := c.text(v[0])
 			if err != nil {
 				return *err
@@ -463,58 +443,7 @@ func init() {
 			}
 			return Num(n - math.Floor(n))
 		}),
-		"NETWORKDAYS": {min: 2, max: 3, call: func(c *Context, args []Expr) Value {
-			a, err := c.serialOf(c.Eval(args[0]))
-			if err != nil {
-				return *err
-			}
-			b, err := c.serialOf(c.Eval(args[1]))
-			if err != nil {
-				return *err
-			}
-			holidays, e := c.holidays(args[2:])
-			if e != nil {
-				return *e
-			}
-			sign := 1.0
-			a, b = math.Floor(a), math.Floor(b)
-			if a > b {
-				a, b, sign = b, a, -1
-			}
-			n := 0.0
-			for d := a; d <= b; d++ {
-				if w := c.weekday(d); w != 0 && w != 6 && !holidays[d] {
-					n++
-				}
-			}
-			return Num(sign * n)
-		}},
-		"WORKDAY": {min: 2, max: 3, call: func(c *Context, args []Expr) Value {
-			a, err := c.serialOf(c.Eval(args[0]))
-			if err != nil {
-				return *err
-			}
-			k, err := c.number(c.Eval(args[1]))
-			if err != nil {
-				return *err
-			}
-			holidays, e := c.holidays(args[2:])
-			if e != nil {
-				return *e
-			}
-			d, step := math.Floor(a), 1.0
-			if k < 0 {
-				step = -1
-			}
-			for left := math.Abs(math.Trunc(k)); left > 0; {
-				d += step
-				if w := c.weekday(d); w != 0 && w != 6 && !holidays[d] {
-					left--
-				}
-			}
-			return Num(d)
-		}},
-		"YEARFRAC": fn(2, 3, func(c *Context, v []Value) Value {
+		"YEARFRAC": byValue(2, 3, func(c *Context, v []Value) Value {
 			a, err := c.serialOf(v[0])
 			if err != nil {
 				return *err
@@ -532,6 +461,27 @@ func init() {
 			return c.yearFrac(a, b, int(basis))
 		}),
 	})
+}
+
+// dayKindFunction is a function of a date and of the kind of its result, 1
+// when left out: a blank cell given there is not left out, but the kind 0.
+func dayKindFunction(f func(c *Context, n, kind float64) Value) *function {
+	return &function{min: 1, max: 2, prepare: func(c *Context, all []Value) func(v []Value) Value {
+		omitted := len(all) < 2 || all[1].Type == TypeBlank
+		return func(v []Value) Value {
+			n, err := c.serialOf(v[0])
+			if err != nil {
+				return *err
+			}
+			kind := 1.0
+			if !omitted {
+				if kind, err = c.number(v[1]); err != nil {
+					return *err
+				}
+			}
+			return f(c, n, kind)
+		}
+	}}
 }
 
 // yearFrac is the fraction of a year between two days, counted as basis
@@ -613,26 +563,6 @@ func (c *Context) isoWeek(n float64) int {
 	d := dayOf(n, c.Date1904)
 	_, w := time.Date(d.y, time.Month(d.m), d.d, 0, 0, 0, 0, time.UTC).ISOWeek()
 	return w
-}
-
-func (c *Context) holidays(args []Expr) (map[float64]bool, *Value) {
-	out := map[float64]bool{}
-	if len(args) == 0 {
-		return out, nil
-	}
-	var err *Value
-	c.eachOf(c.Eval(args[0]), func(v Value, _ bool) bool {
-		switch v.Type {
-		case TypeError:
-			found := v
-			err = &found
-			return false
-		case TypeNumber:
-			out[math.Floor(v.Num)] = true
-		}
-		return true
-	})
-	return out, err
 }
 
 func datedif(a, b civil, days float64, unit string) Value {
