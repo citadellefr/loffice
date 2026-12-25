@@ -18,10 +18,7 @@ type stringWriter struct {
 }
 
 func (t *stringWriter) add(item sharedString) int {
-	key := item.text
-	if item.rich != "" {
-		key = "\x00" + item.rich
-	}
+	key := item.key()
 	if t.base != nil {
 		if i, ok := t.base.index[key]; ok {
 			return i
