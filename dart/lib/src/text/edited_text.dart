@@ -14,7 +14,7 @@ import 'page_field.dart';
 TextInputConfiguration get editedTextInput => TextInputConfiguration(
   inputType: TextInputType.multiline,
   inputAction: TextInputAction.newline,
-  enableDeltaModel: !(kIsWeb && SemanticsBinding.instance.semanticsEnabled),
+  enableDeltaModel: !kIsWeb || !SemanticsBinding.instance.semanticsEnabled || engineFieldUsed,
   autocorrect: false,
   enableSuggestions: false,
 );
@@ -116,7 +116,8 @@ class _RenderField extends RenderBox {
       ..isMultiline = true
       // web pages do not give the focus to a field which does not say it
       ..isEnabled = true
-      ..isFocused = _field.focused
+      // said focused, it would take the focus of the page from the engine's field
+      ..isFocused = _field.focused && !engineFieldUsed
       ..textDirection = _field.textDirection
       ..label = _field.label
       ..value = value.text

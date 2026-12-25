@@ -161,6 +161,16 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('does not take the focus from the field the engine already types in', (tester) async {
+      engineFieldUsed = true;
+      addTearDown(() => engineFieldUsed = false);
+      await open(tester, fixture('docx/par-known-styles'), editor);
+      await clickText(tester);
+      expect(focusedField(tester), isNull);
+      expect('${fields(tester).firstWhere((n) => n.label == 'Texte du document').value}\n', text());
+      await finish(tester);
+    });
+
     testWidgets('writes the letters typed before the field has the focus', (tester) async {
       await open(tester, fixture('docx/par-known-styles'), editor);
       await clickText(tester);
