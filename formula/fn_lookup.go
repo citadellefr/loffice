@@ -393,7 +393,8 @@ func address(c *Context, v []Value) func(v []Value) Value {
 
 // places is the row numbers of a reference, or its column numbers: one
 // number for a single row or column, else an array of them, which stops at
-// the cells the sheet holds for whole columns or rows.
+// the cells the sheet holds for whole columns or rows, and for every row of
+// several columns, as their table does.
 func (c *Context) places(v Value, across bool) Value {
 	if v.Type != TypeRange {
 		return ErrValue
@@ -403,12 +404,12 @@ func (c *Context) places(v Value, across bool) Value {
 	if across {
 		first, last, whole = a.C1, a.C2, a.Rows
 	}
-	if whole {
-		if t := c.trim(a); across {
-			last = t.C2
-		} else {
-			last = t.R2
+	if whole || !across && last-first+1 == MaxRows && a.C1 < a.C2 {
+		rows, cols := c.Book.Size(a.Sheet)
+		if across {
+			rows = cols
 		}
+		last = min(last, max(rows, first))
 	}
 	n := last - first + 1
 	if n == 1 || len(v.Refs) > 1 {
