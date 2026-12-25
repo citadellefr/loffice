@@ -14,7 +14,7 @@ type sharedStrings struct {
 	name  string
 	items []sharedString
 	count int // as read
-	// index finds plain strings, and rich ones by their XML.
+	// index finds the first of each plain string, and of rich ones by their XML.
 	index map[string]int
 }
 
@@ -44,7 +44,12 @@ func readSharedStrings(name string, data []byte) (*sharedStrings, error) {
 		if err != nil {
 			return nil, fmt.Errorf("xlsx: %s: %w", name, err)
 		}
-		t.add(item)
+		// cells point to a string by its rank: one the table holds twice
+		// keeps both places
+		if _, ok := t.index[item.key()]; !ok {
+			t.index[item.key()] = len(t.items)
+		}
+		t.items = append(t.items, item)
 	}
 	if s.Err() != nil {
 		return nil, fmt.Errorf("xlsx: %s: %w", name, s.Err())
@@ -53,17 +58,12 @@ func readSharedStrings(name string, data []byte) (*sharedStrings, error) {
 	return t, nil
 }
 
-func (t *sharedStrings) add(item sharedString) int {
-	key := item.text
-	if item.rich != "" {
-		key = "\x00" + item.rich
+// key is what index finds the item by.
+func (s sharedString) key() string {
+	if s.rich != "" {
+		return "\x00" + s.rich
 	}
-	if i, ok := t.index[key]; ok {
-		return i
-	}
-	t.items = append(t.items, item)
-	t.index[key] = len(t.items) - 1
-	return len(t.items) - 1
+	return s.text
 }
 
 // readItem reads a string item, <si> or <is>: its text is that of its
