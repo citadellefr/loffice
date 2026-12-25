@@ -29,14 +29,10 @@ func init() {
 				if err != nil {
 					return *err
 				}
-				x := v[2]
 				if b {
-					x = v[1]
+					return filled(v[1])
 				}
-				if x.Type == TypeBlank {
-					return Num(0)
-				}
-				return x
+				return filled(v[2])
 			})
 		}},
 		"IFS": {min: 2, max: 254, call: func(c *Context, args []Expr) Value {
@@ -44,7 +40,12 @@ func init() {
 				return ErrNA
 			}
 			for i := 0; i < len(args); i += 2 {
-				b, err := c.boolean(c.Eval(args[i]))
+				v := c.crossed(c.Eval(args[i]))
+				if several(v) {
+					// The conditions before are single and false.
+					return c.cases(Value{}, v, args[i:], func(_, t Value) (bool, *Value) { return c.boolean(t) })
+				}
+				b, err := c.boolean(v)
 				if err != nil {
 					return *err
 				}
@@ -75,17 +76,38 @@ func init() {
 		"TRUE":  fn(0, 0, func(*Context, []Value) Value { return Boolean(true) }),
 		"FALSE": fn(0, 0, func(*Context, []Value) Value { return Boolean(false) }),
 		"SWITCH": {min: 3, max: 254, call: func(c *Context, args []Expr) Value {
-			x := c.scalar(c.Eval(args[0]))
-			if x.Type == TypeError {
+			x, rest := c.crossed(c.Eval(args[0])), args[1:]
+			match := func(x, v Value) (bool, *Value) {
+				switch {
+				case x.Type == TypeError:
+					return false, &x
+				case v.Type == TypeError:
+					return false, &v
+				}
+				return compare(x, v) == 0 && x.Type == v.Type, nil
+			}
+			if several(x) {
+				t := c.grid(x)
+				x = Value{Type: TypeArray, Arr: t}
+				if !slices.ContainsFunc(t.Cells, func(v Value) bool { return v.Type != TypeError }) {
+					return x
+				}
+				return c.cases(x, c.crossed(c.Eval(rest[0])), rest, match)
+			}
+			if x = c.scalar(x); x.Type == TypeError {
 				return x
 			}
-			rest := args[1:]
 			for len(rest) >= 2 {
-				v := c.scalar(c.Eval(rest[0]))
-				if v.Type == TypeError {
-					return v
+				v := c.crossed(c.Eval(rest[0]))
+				if several(v) {
+					// The cases before are single and did not match.
+					return c.cases(x, v, rest, match)
 				}
-				if compare(x, v) == 0 && x.Type == v.Type {
+				is, err := match(x, c.scalar(v))
+				if err != nil {
+					return *err
+				}
+				if is {
 					return c.Eval(rest[1])
 				}
 				rest = rest[2:]
@@ -96,15 +118,48 @@ func init() {
 			return ErrNA
 		}},
 		"CHOOSE": {min: 2, max: 255, call: func(c *Context, args []Expr) Value {
-			n, err := c.number(c.Eval(args[0]))
-			if err != nil {
-				return *err
+			pick := func(v Value) (int, *Value) {
+				n, err := c.number(v)
+				if err != nil {
+					return 0, err
+				}
+				i := int(math.Trunc(n))
+				if i < 1 || i >= len(args) {
+					return 0, &ErrValue
+				}
+				return i, nil
 			}
-			i := int(math.Trunc(n))
-			if i < 1 || i >= len(args) {
-				return ErrValue
+			index := c.crossed(c.Eval(args[0]))
+			if !several(index) {
+				i, err := pick(index)
+				if err != nil {
+					return *err
+				}
+				return c.Eval(args[i])
 			}
-			return c.Eval(args[i])
+			t := c.grid(index)
+			taken := make([]bool, len(args))
+			for _, v := range t.Cells {
+				if i, err := pick(v); err == nil {
+					taken[i] = true
+				}
+			}
+			// As for IF, a value no cell takes is not calculated and
+			// does not stretch the result.
+			vs := make([]Value, len(args))
+			vs[0] = Value{Type: TypeArray, Arr: t}
+			for i := 1; i < len(args); i++ {
+				if taken[i] {
+					vs[i] = c.Eval(args[i])
+				}
+			}
+			return c.combine(vs, func(v []Value) Value {
+				i, err := pick(v[0])
+				if err != nil {
+					return *err
+				}
+				return filled(v[i])
+			})
 		}},
 		"ISBLANK":   is(func(c *Context, v Value) bool { return v.Type == TypeBlank }),
 		"ISERROR":   is(func(c *Context, v Value) bool { return v.Type == TypeError }),
@@ -233,6 +288,72 @@ func (c *Context) instead(args []Expr, caught func(Value) bool) Value {
 	return v
 }
 
+// filled is a value an array takes from a cell: an empty one is 0.
+func filled(v Value) Value {
+	if v.Type == TypeBlank {
+		return Num(0)
+	}
+	return v
+}
+
+// cases is IFS and SWITCH once a value tested is a range or an array: each
+// cell takes the result of the first test it passes. args are the tests
+// left, each followed by its result, then the default if any; test is the
+// first of them, calculated, and x what SWITCH compares. An argument is
+// calculated once at most, and only when a cell still undecided needs it:
+// otherwise it does not stretch the result.
+func (c *Context) cases(x, test Value, args []Expr, passes func(x, test Value) (bool, *Value)) Value {
+	// vs is x, then each test and its result, blank when no cell takes it.
+	vs := []Value{x}
+	// open is true in the cells still undecided, left while there are any.
+	open, left := Boolean(true), true
+	for left && len(args) >= 2 {
+		if len(vs) > 1 {
+			test = c.crossed(c.Eval(args[0]))
+		}
+		taken := false
+		left = false
+		next := c.combine([]Value{open, x, test}, func(v []Value) Value {
+			if v[0].Type != TypeBool || v[0].Num == 0 {
+				return Boolean(false)
+			}
+			is, err := passes(v[1], v[2])
+			undecided := !is && err == nil
+			taken, left = taken || is, left || undecided
+			return Boolean(undecided)
+		})
+		if open.Type == TypeArray {
+			c.held -= len(open.Arr.Cells)
+		}
+		open = next
+		var result Value
+		if taken {
+			result = c.Eval(args[1])
+		}
+		vs = append(vs, test, result)
+		args = args[2:]
+	}
+	if left && len(args) == 1 {
+		vs = append(vs, c.Eval(args[0]))
+	}
+	return c.combine(vs, func(v []Value) Value {
+		i := 1
+		for ; i+1 < len(v); i += 2 {
+			is, err := passes(v[0], v[i])
+			if err != nil {
+				return *err
+			}
+			if is {
+				return filled(v[i+1])
+			}
+		}
+		if i < len(v) {
+			return filled(v[i])
+		}
+		return ErrNA
+	})
+}
+
 // logical is AND, OR and XOR: whether they hold for n values of which t
 // are true. Text in ranges is passed over.
 func logical(f func(n, t int) bool) *function {
@@ -281,16 +402,27 @@ func is(f func(c *Context, v Value) bool) *function {
 	})
 }
 
+// parity is ISEVEN and ISODD. They come from the Analysis ToolPak, and
+// Excel gives them #VALUE! for a range of several cells, though they take
+// an array, which +A1:A3 makes of one:
+// https://techcommunity.microsoft.com/discussions/excelgeneral/possible-bug-iseven-and-isodd-give-value-error-with-dynamic-array-parameter/1371714
 func parity(want int) *function {
-	return fn(1, 1, func(c *Context, v []Value) Value {
-		x := c.scalar(v[0])
-		if x.Type == TypeBlank {
-			return Boolean(want == 0)
+	return &function{min: 1, max: 1, call: func(c *Context, args []Expr) Value {
+		v := c.Eval(args[0])
+		// Here + leaves a range as it is: only the formula tells.
+		plus, _ := args[0].(unaryExpr)
+		if v.Type == TypeRange && !singleCell(v) && plus.op != '+' {
+			return ErrValue
 		}
-		n, err := c.number(x)
-		if err != nil {
-			return *err
-		}
-		return Boolean(int64(math.Abs(math.Trunc(n)))%2 == int64(want))
-	})
+		return c.mapValues(v, func(x Value) Value {
+			if x.Type == TypeBlank {
+				return Boolean(want == 0)
+			}
+			n, err := c.number(x)
+			if err != nil {
+				return *err
+			}
+			return Boolean(int64(math.Abs(math.Trunc(n)))%2 == int64(want))
+		})
+	}}
 }

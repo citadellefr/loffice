@@ -286,7 +286,7 @@ func init() {
 		"SUMPRODUCT": {min: 1, max: 255, call: func(c *Context, args []Expr) Value {
 			var tables []*Table
 			for _, a := range args {
-				v := c.Eval(a)
+				v := c.whole(a)
 				if v.Type == TypeError {
 					return v
 				}
