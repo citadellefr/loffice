@@ -12,6 +12,10 @@ String? pageComposing;
 
 void watchPageComposition() {}
 
+/// Whether what takes back a composition always says what it composes then,
+/// as a page does: elsewhere, tests alone change this.
+bool pageSaysComposing = false;
+
 /// Whether a click was asked to leave the field its focus.
 bool pageFieldKept = false;
 
