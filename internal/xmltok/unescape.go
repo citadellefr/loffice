@@ -11,7 +11,7 @@ import (
 // decoded and its line breaks normalized to "\n", as an XML parser must. The
 // content of CDATA sections is kept as it is, apart from its line breaks.
 func Unescape(dst, raw []byte) ([]byte, error) {
-	if bytes.IndexAny(raw, "&\r<") < 0 {
+	if !bytes.ContainsAny(raw, "&\r<") {
 		return append(dst, raw...), nil
 	}
 	for i := 0; i < len(raw); i++ {

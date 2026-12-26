@@ -18,8 +18,10 @@ import (
 func BenchmarkOpenLarge(b *testing.B) {
 	data := largeWorkbook(b, 100000, 20)
 	xml := unzipped(b, data)
+	// The sheet takes about 70 MiB, over the default limit of a part.
+	limits := Limits{MaxPartSize: 128 << 20}
 	for b.Loop() {
-		if _, _, err := Open(data, Limits{}); err != nil {
+		if _, _, err := Open(data, limits); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -27,7 +29,7 @@ func BenchmarkOpenLarge(b *testing.B) {
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	_, tree, _ := Open(data, Limits{})
+	_, tree, _ := Open(data, limits)
 	runtime.GC()
 	runtime.ReadMemStats(&after)
 	runtime.KeepAlive(tree)
