@@ -82,6 +82,9 @@ var classes = map[string]string{
 	"TBILLEQ": "t", "TBILLPRICE": "t", "TBILLYIELD": "t",
 	"NETWORKDAYS": "ttr", "NETWORKDAYS.INTL": "tttr", "WORKDAY": "ttr", "WORKDAY.INTL": "tttr",
 	"EDATE": "t", "EOMONTH": "t", "WEEKNUM": "t", "YEARFRAC": "t",
+	"BIN2DEC": "t", "BIN2HEX": "t", "BIN2OCT": "t", "DEC2BIN": "t", "DEC2HEX": "t", "DEC2OCT": "t",
+	"HEX2BIN": "t", "HEX2DEC": "t", "HEX2OCT": "t", "OCT2BIN": "t", "OCT2DEC": "t", "OCT2HEX": "t",
+	"CONVERT": "t", "ERF": "t", "RANDBETWEEN": "t",
 
 	"ROW": "r", "COLUMN": "r", "ROWS": "r", "COLUMNS": "r", "AREAS": "r", "SHEET": "r", "SHEETS": "r",
 	"FORMULATEXT": "r", "ISFORMULA": "r", "ISREF": "r", "CELL": "vr", "N": "r", "T": "r",
