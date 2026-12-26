@@ -175,25 +175,27 @@ func init() {
 		"SUMX2MY2": sumOfPairs(func(x, y float64) float64 { return x*x - y*y }),
 		"SUMX2PY2": sumOfPairs(func(x, y float64) float64 { return x*x + y*y }),
 		"SUMXMY2":  sumOfPairs(func(x, y float64) float64 { return (x - y) * (x - y) }),
-		"SERIESSUM": fn(4, 4, func(c *Context, v []Value) Value {
-			var n [3]float64
-			for i := range n {
-				x, err := c.number(v[i])
-				if err != nil {
-					return *err
+		"SERIESSUM": {min: 4, max: 4, prepare: func(c *Context, v []Value) func(v []Value) Value {
+			coeffs, bad := c.numbersIn(v[3])
+			return func(v []Value) Value {
+				var n [3]float64
+				for i := range n {
+					x, err := c.number(v[i])
+					if err != nil {
+						return *err
+					}
+					n[i] = x
 				}
-				n[i] = x
+				if bad != nil {
+					return *bad
+				}
+				sum := 0.0
+				for i, a := range coeffs {
+					sum += a * math.Pow(n[0], n[1]+float64(i)*n[2])
+				}
+				return finite(sum)
 			}
-			coeffs, err := c.numbersIn(v[3])
-			if err != nil {
-				return *err
-			}
-			sum := 0.0
-			for i, a := range coeffs {
-				sum += a * math.Pow(n[0], n[1]+float64(i)*n[2])
-			}
-			return finite(sum)
-		}),
+		}},
 		"MULTINOMIAL": {min: 1, max: 255, call: func(c *Context, args []Expr) Value {
 			var total, log float64
 			bad := false
