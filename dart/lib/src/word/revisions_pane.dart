@@ -37,7 +37,16 @@ List<RevisionGroup> groupRevisions(List<WordRevision> revisions, {AiParticipant?
       batch.add(r);
     } else {
       final batch = batches[r.date] = [r];
-      out.add(RevisionGroup(batch, batch: true, comments: [for (final c in comments) if (c.author == ai.name && c.parent == null && _same(c.date, r.date)) c]));
+      out.add(
+        RevisionGroup(
+          batch,
+          batch: true,
+          comments: [
+            for (final c in comments)
+              if (c.author == ai.name && c.parent == null && _same(c.date, r.date)) c,
+          ],
+        ),
+      );
     }
   }
   return out;
@@ -124,7 +133,9 @@ class RevisionsPane extends StatelessWidget {
               Row(
                 children: [
                   if (isAi) ...[const Icon(Icons.auto_awesome, size: 16, color: aiColor), const SizedBox(width: 6)],
-                  Expanded(child: Text(title, style: theme.textTheme.labelLarge?.copyWith(color: color))),
+                  Expanded(
+                    child: Text(title, style: theme.textTheme.labelLarge?.copyWith(color: color)),
+                  ),
                 ],
               ),
               for (final c in g.comments)

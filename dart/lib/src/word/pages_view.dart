@@ -12,6 +12,7 @@ import '../chrome/commands.dart';
 import '../chrome/link_card.dart';
 import '../chrome/strings.dart';
 import '../clipboard.dart';
+import '../text/composition.dart';
 import '../text/edited_text.dart';
 import 'document.dart';
 import 'edits.dart';
@@ -99,6 +100,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
   final _horizontal = ScrollController();
   TextInputConnection? _input;
   StreamSubscription<Edit>? _changes;
+  final _composition = Composition();
   void Function()? _unwatchPaste;
   var _local = false;
   Timer? _blink;
@@ -121,6 +123,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
     super.initState();
     _selection.addListener(_selectionChanged);
     _changes = _session.changes.listen(_documentChanged);
+    _composition.watch(_session);
     widget.focusNode.addListener(_focusChanged);
     _unwatchPaste = watchPaste(_pasted);
   }
@@ -131,6 +134,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
     if (oldWidget.selection != widget.selection) {
       oldWidget.selection.removeListener(_selectionChanged);
       widget.selection.addListener(_selectionChanged);
+      _composition.clear();
     }
     if (oldWidget.focusNode != widget.focusNode) {
       oldWidget.focusNode.removeListener(_focusChanged);
@@ -144,6 +148,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
     widget.focusNode.removeListener(_focusChanged);
     _unwatchPaste?.call();
     unawaited(_changes?.cancel());
+    _composition.dispose();
     _commands.dispose();
     _cards.hide();
     _blink?.cancel();
@@ -159,6 +164,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
     } else if (!widget.focusNode.hasFocus) {
       _input?.close();
       _input = null;
+      _composition.clear();
       _commands.close();
     }
     if (mounted) setState(() {});
@@ -166,6 +172,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
 
   void _selectionChanged() {
     final flow = _selection.flow;
+    _composition.selected(flow, _selection.base, _selection.extent);
     if (flow == null) {
       _session.select(null);
     } else {
@@ -344,6 +351,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
 
   void _down(int page, PointerDownEvent e, Offset local) {
     if (_commands.answering) return;
+    _composition.clear();
     _cards.hide();
     widget.focusNode.requestFocus();
     if (e.buttons == kSecondaryMouseButton) {
@@ -787,7 +795,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
 
   /// Replaces a range of a flow by what was typed, or the selection across
   /// flows.
-  void replace(Node flow, int start, int end, String text) {
+  void replace(Node flow, int start, int end, String text, {bool continues = false}) {
     if (_selection.spans) {
       final node = _deleteSpan();
       if (node == null || text.isEmpty) return;
@@ -797,7 +805,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
     final attributes = _selection.typing ?? editing.typingAttributes(start);
     final d = text.isEmpty ? editing.delete(start, end) : editing.replace(start, end, text, attributes);
     final caret = start + text.length;
-    _text(flow, d, caret, caret);
+    _text(flow, d, caret, caret, continues: continues);
   }
 
   /// Replaces a range by what the writer makes: a page break, a field.
@@ -823,14 +831,14 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
   /// Makes a change of a flow, then puts the selection at [base] and
   /// [extent], offsets of the flow changed; tracked, what it deletes stays
   /// and they move over it, [after] it or not.
-  void _text(Node flow, Delta d, int base, int extent, {bool after = true}) {
+  void _text(Node flow, Delta d, int base, int extent, {bool after = true, bool continues = false}) {
     final author = widget.trackAs;
     if (author != null) {
       final tracked = track(flow.text!, d, author, revisionDate(DateTime.now()));
       (d, base, extent) = (tracked.delta, tracked.offset(base, after: after), tracked.offset(extent, after: after));
     }
     _local = true;
-    final ok = d.isEmpty || _session.edit(Edit([Change.text(flow.id, d)]));
+    final ok = d.isEmpty || _session.edit(Edit([Change.text(flow.id, d)]), continues: continues);
     _local = false;
     final node = _session.document[flow.id];
     if (node == null) return;
@@ -885,11 +893,11 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
           _input?.setEditingState(currentTextEditingValue);
           continue;
         case TextEditingDeltaInsertion(:final insertionOffset, :final textInserted):
-          replace(node, insertionOffset, insertionOffset, textInserted);
+          replace(node, insertionOffset, insertionOffset, textInserted, continues: _composition.continues(node.id, insertionOffset, insertionOffset, delta.composing));
         case TextEditingDeltaDeletion(:final deletedRange):
-          replace(node, deletedRange.start, deletedRange.end, '');
+          replace(node, deletedRange.start, deletedRange.end, '', continues: _composition.continues(node.id, deletedRange.start, deletedRange.end, delta.composing));
         case TextEditingDeltaReplacement(:final replacedRange, :final replacementText):
-          replace(node, replacedRange.start, replacedRange.end, replacementText);
+          replace(node, replacedRange.start, replacedRange.end, replacementText, continues: _composition.continues(node.id, replacedRange.start, replacedRange.end, delta.composing));
         case TextEditingDeltaNonTextUpdate():
       }
       // tracked, the text struck stays: the platform's selection is off
@@ -898,6 +906,11 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
         final last = (_flow?.text?.length ?? 1) - 1;
         _selection.set(node.id, selection.baseOffset.clamp(0, last), selection.extentOffset.clamp(0, last));
       }
+      if (delta is TextEditingDeltaNonTextUpdate) {
+        _composition.updated(delta.composing);
+      } else {
+        _composition.edited(_selection.flow, delta.composing, delta.selection, _selection.base, _selection.extent);
+      }
     }
   }
 
@@ -905,6 +918,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
   /// is found by comparing it with the text.
   @override
   void updateEditingValue(TextEditingValue value) {
+    value = Composition.read(value);
     final node = _flow;
     if (node == null || _held) return;
     final old = currentTextEditingValue.text, now = value.text;
@@ -917,11 +931,17 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
       while (suffix < old.length - prefix && suffix < now.length - prefix && old.codeUnitAt(old.length - 1 - suffix) == now.codeUnitAt(now.length - 1 - suffix)) {
         suffix++;
       }
-      replace(node, prefix, old.length - suffix, now.substring(prefix, now.length - suffix));
+      final continues = _composition.continues(node.id, prefix, old.length - suffix, value.composing);
+      replace(node, prefix, old.length - suffix, now.substring(prefix, now.length - suffix), continues: continues);
     }
     final last = (_flow?.text?.length ?? 1) - 1;
     if (value.selection.isValid && (widget.trackAs == null || old == now)) {
       _selection.set(node.id, value.selection.baseOffset.clamp(0, last), value.selection.extentOffset.clamp(0, last));
+    }
+    if (old == now) {
+      _composition.updated(value.composing);
+    } else {
+      _composition.edited(_selection.flow, value.composing, value.selection, _selection.base, _selection.extent);
     }
   }
 
@@ -934,6 +954,7 @@ class WordPagesViewState extends State<WordPagesView> implements DeltaTextInputC
 
   @override
   void connectionClosed() {
+    _composition.clear();
     _input = null;
   }
 

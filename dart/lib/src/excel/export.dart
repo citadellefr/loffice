@@ -13,14 +13,7 @@ class NothingToPrint implements Exception {
 /// The sheets of a workbook as a PDF, on the pages they print on.
 /// Written with [export] when it is given, to tell afterwards what it left
 /// aside.
-Future<Uint8List> workbookPdf(
-  Workbook book, {
-  NumberLocale locale = NumberLocale.fr,
-  String? fonts,
-  String title = '',
-  DateTime? now,
-  PdfExport? export,
-}) async {
+Future<Uint8List> workbookPdf(Workbook book, {NumberLocale locale = NumberLocale.fr, String? fonts, String title = '', DateTime? now, PdfExport? export}) async {
   final pages = workbookPages(book, locale: locale, fonts: fonts, title: title, now: now);
   if (pages.isEmpty) throw const NothingToPrint();
   export ??= PdfExport();

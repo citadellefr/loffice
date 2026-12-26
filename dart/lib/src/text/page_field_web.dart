@@ -9,6 +9,25 @@ bool get pageFieldFocused => const ['INPUT', 'TEXTAREA'].contains(_document.acti
 bool get engineFieldUsed => _engineFieldUsed = _engineFieldUsed || _document.querySelector('.flt-text-editing') != null;
 bool _engineFieldUsed = false;
 
+/// The text the last input of a field of the page was composing, null when it
+/// was not: the field of the semantics tree does not tell the engine.
+String? get pageComposing => _composing;
+String? _composing, _composition;
+var _watched = false;
+
+/// Starts keeping [pageComposing]: to be called before anything is typed.
+void watchPageComposition() {
+  if (_watched) return;
+  _watched = true;
+  // the document hears an input before the engine does, on the field itself
+  final options = _ListenerOptions(capture: true);
+  void listen(String type, void Function(_Event) heard) => _document.addEventListener(type, heard.toJS, options);
+  listen('compositionstart', (_) => _composition = null);
+  listen('compositionupdate', (e) => _composition = e.data);
+  listen('compositionend', (_) => _composition = null);
+  listen('input', (_) => _composing = _composition);
+}
+
 /// Leaves the focus to the field that has it when the pointer now going down
 /// clicks: the page would give it to what is under the pointer, and the engine
 /// then takes it from the field once more, after the editor has given it back.
@@ -42,6 +61,7 @@ extension type _Element._(JSObject _) implements JSObject {
 
 extension type _Event._(JSObject _) implements JSObject {
   external void preventDefault();
+  external String? get data;
 }
 
 @JS('AbortController')

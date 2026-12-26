@@ -6,6 +6,12 @@ bool pageFieldFocused = true;
 /// assistive technologies.
 bool engineFieldUsed = false;
 
+/// The text being composed in the field that has the focus, where it does not
+/// say so itself.
+String? pageComposing;
+
+void watchPageComposition() {}
+
 /// Whether a click was asked to leave the field its focus.
 bool pageFieldKept = false;
 
