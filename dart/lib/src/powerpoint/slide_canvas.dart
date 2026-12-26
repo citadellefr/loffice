@@ -13,6 +13,7 @@ import '../chrome/comments_pane.dart' show authorColor;
 import '../chrome/link_card.dart';
 import '../chrome/strings.dart';
 import '../clipboard.dart';
+import '../text/composition.dart';
 import '../text/edited_text.dart';
 import '../text/editing.dart';
 import '../text/text_frame.dart' show linkOf, linkProps;
@@ -136,6 +137,7 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
   late FocusNode _focus = (widget.focusNode ?? FocusNode())..addListener(_focusChanged);
   TextInputConnection? _input;
   StreamSubscription<Edit>? _changes;
+  final _composition = Composition();
   void Function()? _unwatchPaste;
   var _local = false;
 
@@ -174,6 +176,7 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
     super.initState();
     _selection.addListener(_selectionChanged);
     _changes = _session.changes.listen(_documentChanged);
+    _composition.watch(_session);
     _unwatchPaste = watchPaste(_pasted);
   }
 
@@ -183,6 +186,7 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
     if (oldWidget.selection != widget.selection) {
       oldWidget.selection.removeListener(_selectionChanged);
       widget.selection.addListener(_selectionChanged);
+      _composition.clear();
     }
     if (oldWidget.focusNode != widget.focusNode) {
       _focus.removeListener(_focusChanged);
@@ -197,6 +201,7 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
     _selection.removeListener(_selectionChanged);
     _unwatchPaste?.call();
     unawaited(_changes?.cancel());
+    _composition.dispose();
     _commands.dispose();
     _cards.hide();
     _blink?.cancel();
@@ -207,12 +212,16 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
   }
 
   void _focusChanged() {
-    if (!_focus.hasFocus) _commands.close();
+    if (!_focus.hasFocus) {
+      _composition.clear();
+      _commands.close();
+    }
     if (mounted) setState(() {});
   }
 
   void _selectionChanged() {
     final editing = _selection.editing;
+    _composition.selected(editing, _selection.base, _selection.extent);
     if (editing == null) {
       _input?.close();
       _input = null;
@@ -513,6 +522,7 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
 
   void _down(PointerDownEvent e) {
     if (_commands.answering) return;
+    _composition.clear();
     _focus.requestFocus();
     final p = _toSlide(e.localPosition);
     _cards.hide();
@@ -985,12 +995,12 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
   }
 
   /// Replaces a range of a shape's text by what was typed.
-  void _replace(Node shape, int start, int end, String text) {
+  void _replace(Node shape, int start, int end, String text, {bool continues = false}) {
     final editor = FlowEditing(shape.text!);
     final attributes = _selection.typing ?? editor.typingAttributes(start);
     final d = text.isEmpty ? editor.delete(start, end) : editor.replace(start, end, text, attributes);
     final caret = start + text.length;
-    _text(shape, d, caret, caret);
+    _text(shape, d, caret, caret, continues: continues);
   }
 
   void _delete(Node shape, Delta? d, int caret) {
@@ -998,9 +1008,9 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
     _text(shape, d, caret, caret);
   }
 
-  void _text(Node shape, Delta d, int base, int extent) {
+  void _text(Node shape, Delta d, int base, int extent, {bool continues = false}) {
     _local = true;
-    final ok = d.isEmpty || _session.edit(Edit([Change.text(shape.id, d)]));
+    final ok = d.isEmpty || _session.edit(Edit([Change.text(shape.id, d)]), continues: continues);
     _local = false;
     final node = _session.document[shape.id];
     if (node == null) return;
@@ -1053,17 +1063,22 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
           _input?.setEditingState(currentTextEditingValue);
           continue;
         case TextEditingDeltaInsertion(:final insertionOffset, :final textInserted):
-          _replace(node, insertionOffset, insertionOffset, textInserted);
+          _replace(node, insertionOffset, insertionOffset, textInserted, continues: _composition.continues(node.id, insertionOffset, insertionOffset, delta.composing));
         case TextEditingDeltaDeletion(:final deletedRange):
-          _replace(node, deletedRange.start, deletedRange.end, '');
+          _replace(node, deletedRange.start, deletedRange.end, '', continues: _composition.continues(node.id, deletedRange.start, deletedRange.end, delta.composing));
         case TextEditingDeltaReplacement(:final replacedRange, :final replacementText):
-          _replace(node, replacedRange.start, replacedRange.end, replacementText);
+          _replace(node, replacedRange.start, replacedRange.end, replacementText, continues: _composition.continues(node.id, replacedRange.start, replacedRange.end, delta.composing));
         case TextEditingDeltaNonTextUpdate():
       }
       final selection = delta.selection;
       if (selection.isValid) {
         final last = (_editingNode?.text?.length ?? 1) - 1;
         _selection.edit(node.id, selection.baseOffset.clamp(0, last), selection.extentOffset.clamp(0, last));
+      }
+      if (delta is TextEditingDeltaNonTextUpdate) {
+        _composition.updated(delta.composing);
+      } else {
+        _composition.edited(_selection.editing, delta.composing, delta.selection, _selection.base, _selection.extent);
       }
     }
   }
@@ -1072,6 +1087,7 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
   /// is found by comparing it with the text.
   @override
   void updateEditingValue(TextEditingValue value) {
+    value = Composition.read(value);
     final node = _editingNode;
     if (node == null || _held) return;
     final old = currentTextEditingValue.text, now = value.text;
@@ -1084,11 +1100,17 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
       while (suffix < old.length - prefix && suffix < now.length - prefix && old.codeUnitAt(old.length - 1 - suffix) == now.codeUnitAt(now.length - 1 - suffix)) {
         suffix++;
       }
-      _replace(node, prefix, old.length - suffix, now.substring(prefix, now.length - suffix));
+      final continues = _composition.continues(node.id, prefix, old.length - suffix, value.composing);
+      _replace(node, prefix, old.length - suffix, now.substring(prefix, now.length - suffix), continues: continues);
     }
     final last = (_editingNode?.text?.length ?? 1) - 1;
     if (value.selection.isValid) {
       _selection.edit(node.id, value.selection.baseOffset.clamp(0, last), value.selection.extentOffset.clamp(0, last));
+    }
+    if (old == now) {
+      _composition.updated(value.composing);
+    } else {
+      _composition.edited(_selection.editing, value.composing, value.selection, _selection.base, _selection.extent);
     }
   }
 
@@ -1101,6 +1123,7 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
 
   @override
   void connectionClosed() {
+    _composition.clear();
     _input = null;
   }
 
