@@ -104,13 +104,14 @@ void main() {
   }
 
   /// The platform replacing [start] to [end] of what it holds by [put], which
-  /// it goes on composing when [composing].
-  Future<void> give(WidgetTester tester, Input input, int start, int end, String put, {bool composing = false}) async {
+  /// it goes on composing when [composing]; [plain] when no composition is
+  /// behind it.
+  Future<void> give(WidgetTester tester, Input input, int start, int end, String put, {bool composing = false, bool plain = false}) async {
     final old = held(tester).text;
     final selection = TextSelection.collapsed(offset: start + put.length);
     final range = composing && input != Input.semantics ? TextRange(start: start, end: start + put.length) : TextRange.empty;
     // the page says nothing was left composed with an empty text
-    pageComposing = input == Input.semantics && (composing || put.isEmpty) ? put : null;
+    pageComposing = input == Input.semantics && !plain && (composing || put.isEmpty) ? put : null;
     if (input == Input.deltas) {
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
         SystemChannels.textInput.name,
@@ -285,6 +286,19 @@ void main() {
           await pause(tester);
           await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
           await settle(tester);
+          expect(text(), isNot(done));
+          expect(await undo(tester), done);
+          await finish(tester);
+        });
+
+        testWidgets('erasing the accent through the text input is a step of its own', (tester) async {
+          await open(tester);
+          await accent(tester);
+          await compose(tester, 'ê');
+          final done = text();
+          await pause(tester);
+          final at = held(tester).selection.extentOffset;
+          await give(tester, input, at - 1, at, '', plain: true);
           expect(text(), isNot(done));
           expect(await undo(tester), done);
           await finish(tester);
