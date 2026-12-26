@@ -13,7 +13,10 @@ Future<Size> preview(WidgetTester tester, Tree tree, DocKind kind, double width)
       textDirection: TextDirection.ltr,
       child: Align(
         alignment: Alignment.topLeft,
-        child: SizedBox(width: width, child: DocPreview(tree: tree, kind: kind)),
+        child: SizedBox(
+          width: width,
+          child: DocPreview(tree: tree, kind: kind),
+        ),
       ),
     ),
   );
@@ -22,11 +25,7 @@ Future<Size> preview(WidgetTester tester, Tree tree, DocKind kind, double width)
 }
 
 void main() {
-  final trees = {
-    DocKind.word: load('../testdata/docx/par-known-styles.json'),
-    DocKind.deck: load('../testdata/pptx/shp-shapes.json'),
-    DocKind.book: load('../testdata/xlsx/47737.json'),
-  };
+  final trees = {DocKind.word: load('../testdata/docx/par-known-styles.json'), DocKind.deck: load('../testdata/pptx/shp-shapes.json'), DocKind.book: load('../testdata/xlsx/47737.json')};
 
   for (final kind in DocKind.values) {
     testWidgets('$kind: the first page is as wide as the room it is given, its ratio kept', (tester) async {
