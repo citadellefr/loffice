@@ -355,7 +355,13 @@ void main() {
     });
 
     testWidgets('the total row stays off when the row it needs is refused', (tester) async {
-      await open(tester, refuseInsert: true, below: const [Cell(4, 1, {'v': 'x'})]);
+      await open(
+        tester,
+        refuseInsert: true,
+        below: const [
+          Cell(4, 1, {'v': 'x'}),
+        ],
+      );
       await rightClick(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ligne Total'), warnIfMissed: false);

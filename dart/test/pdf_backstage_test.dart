@@ -10,9 +10,8 @@ import 'package:loffice/src/chrome/export_notice.dart';
 import 'package:loffice/src/pdf/canvas.dart' show Ignored, PdfExport;
 import 'package:trame/testing.dart';
 
-Future<void> registerFonts() => OfficeFonts.register({
-  for (final f in Directory('fonts').listSync().whereType<File>().where((f) => f.path.endsWith('.ttf'))) f.uri.pathSegments.last.replaceAll('.ttf', ''): f.readAsBytesSync(),
-});
+Future<void> registerFonts() =>
+    OfficeFonts.register({for (final f in Directory('fonts').listSync().whereType<File>().where((f) => f.path.endsWith('.ttf'))) f.uri.pathSegments.last.replaceAll('.ttf', ''): f.readAsBytesSync()});
 
 void main() {
   test('the notice of an export names what was left aside', () {
@@ -56,7 +55,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: Builder(builder: (context) => TextButton(onPressed: () => showExportNotice(ScaffoldMessenger.maybeOf(context), const LofficeStrings(), export), child: const Text('go'))),
+          body: Builder(
+            builder: (context) => TextButton(onPressed: () => showExportNotice(ScaffoldMessenger.maybeOf(context), const LofficeStrings(), export), child: const Text('go')),
+          ),
         ),
       ),
     );
