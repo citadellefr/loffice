@@ -3,7 +3,6 @@ package formula
 import (
 	"math"
 	"slices"
-	"strings"
 )
 
 func init() {
@@ -48,61 +47,74 @@ func init() {
 		"WRAPCOLS": fn(2, 3, func(c *Context, v []Value) Value { return c.wrap(v, true) }),
 		"WRAPROWS": fn(2, 3, func(c *Context, v []Value) Value { return c.wrap(v, false) }),
 		"TEXTSPLIT": fn(2, 6, func(c *Context, v []Value) Value {
-			s, err := c.text(v[0])
-			if err != nil {
-				return *err
-			}
-			cols, err := c.delimiters(v, 1)
-			if err != nil {
-				return *err
-			}
-			rows, err := c.delimiters(v, 2)
-			if err != nil {
-				return *err
-			}
-			if cols == nil && rows == nil {
-				return ErrValue
-			}
-			skip, fold := false, false
-			if given(v, 3) {
-				if skip, err = c.boolean(v[3]); err != nil {
-					return *err
+			// A text alone in an array is split whole; of each of several
+			// texts, Excel gives the first piece only.
+			for i, x := range v {
+				if class("TEXTSPLIT", i, len(v)) == 'v' && x.Type == TypeArray && !several(x) {
+					v[i] = x.Arr.At(0, 0)
 				}
 			}
-			if given(v, 4) {
-				m, err := c.number(v[4])
+			cols, badCols := c.delimiters(v, 1)
+			rows, badRows := c.delimiters(v, 2)
+			padded := given(v, 5) // an empty cell pads with nothing
+			return c.spread("TEXTSPLIT", v, func(v []Value) Value {
+				s, err := c.text(v[0])
 				if err != nil {
 					return *err
 				}
-				if m != 0 && m != 1 {
+				if badCols != nil {
+					return *badCols
+				}
+				if badRows != nil {
+					return *badRows
+				}
+				if cols == nil && rows == nil {
 					return ErrValue
 				}
-				fold = m == 1
-			}
-			pad := padding(c, v, 5)
-			var grid [][]string
-			for _, r := range splitText(s, rows, fold, skip) {
-				if cells := splitText(r, cols, fold, skip); len(cells) > 0 {
-					grid = append(grid, cells)
+				skip, fold := false, false
+				if given(v, 3) {
+					if skip, err = c.boolean(v[3]); err != nil {
+						return *err
+					}
 				}
-			}
-			width := 0
-			for _, l := range grid {
-				width = max(width, len(l))
-			}
-			if width == 0 {
-				return ErrCalc
-			}
-			if c.exceeds(len(grid)*width, maxCells) {
-				return ErrNum
-			}
-			out := slices.Repeat([]Value{pad}, len(grid)*width)
-			for i, l := range grid {
-				for j, x := range l {
-					out[i*width+j] = Str(x)
+				if given(v, 4) {
+					m, err := c.number(v[4])
+					if err != nil {
+						return *err
+					}
+					if m != 0 && m != 1 {
+						return ErrValue
+					}
+					fold = m == 1
 				}
-			}
-			return table(out, len(grid), width)
+				pad := ErrNA
+				if padded {
+					pad = c.scalar(v[5])
+				}
+				var grid [][]string
+				for _, r := range splitText(s, rows, fold, skip) {
+					if cells := splitText(r, cols, fold, skip); len(cells) > 0 {
+						grid = append(grid, cells)
+					}
+				}
+				width := 0
+				for _, l := range grid {
+					width = max(width, len(l))
+				}
+				if width == 0 {
+					return ErrCalc
+				}
+				if c.exceeds(len(grid)*width, maxCells) {
+					return ErrNum
+				}
+				out := slices.Repeat([]Value{pad}, len(grid)*width)
+				for i, l := range grid {
+					for j, x := range l {
+						out[i*width+j] = Str(x)
+					}
+				}
+				return table(out, len(grid), width)
+			})
 		}),
 	})
 }
@@ -330,19 +342,11 @@ func (c *Context) delimiters(v []Value, i int) ([]string, *Value) {
 	return out, nil
 }
 
-// splitText cuts s at the delimiters, the longest where several begin
-// together, and drops the empty pieces when skip is set.
+// splitText cuts s at the delimiters and drops the empty pieces when skip
+// is set.
 func splitText(s string, delims []string, fold, skip bool) []string {
 	if delims == nil {
 		return []string{s}
-	}
-	hay := s
-	if fold {
-		hay = strings.ToLower(s)
-		delims = slices.Clone(delims)
-		for i, d := range delims {
-			delims[i] = strings.ToLower(d)
-		}
 	}
 	var out []string
 	start := 0
@@ -351,20 +355,9 @@ func splitText(s string, delims []string, fold, skip bool) []string {
 			out = append(out, s[start:end])
 		}
 	}
-	for i := 0; i < len(hay); {
-		n := 0
-		for _, d := range delims {
-			if len(d) > n && strings.HasPrefix(hay[i:], d) {
-				n = len(d)
-			}
-		}
-		if n == 0 {
-			i++
-			continue
-		}
-		piece(i)
-		i += n
-		start = i
+	for _, at := range cuts(s, delims, fold) {
+		piece(at[0])
+		start = at[1]
 	}
 	piece(len(s))
 	return out

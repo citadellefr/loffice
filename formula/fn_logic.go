@@ -215,8 +215,7 @@ func init() {
 			}
 			return Num(64)
 		}),
-		"N": fn(1, 1, func(c *Context, v []Value) Value {
-			x := c.scalar(v[0])
+		"N": referenced(func(x Value) Value {
 			switch x.Type {
 			case TypeNumber, TypeBool:
 				return Num(x.Num)
@@ -225,6 +224,22 @@ func init() {
 			}
 			return Num(0)
 		}),
+	})
+}
+
+// referenced is how N and T read their argument: a range by its first
+// cell, an array value by value.
+func referenced(f func(Value) Value) *function {
+	return fn(1, 1, func(c *Context, v []Value) Value {
+		x := v[0]
+		switch {
+		case x.Type == TypeArray:
+			return c.mapValues(x, f)
+		case x.Type == TypeRange && len(x.Refs) == 1:
+			a := x.Refs[0]
+			return f(c.Book.Cell(a.Sheet, a.R1, a.C1))
+		}
+		return f(c.scalar(x)) // several areas are #VALUE!
 	})
 }
 
