@@ -168,6 +168,10 @@ func TestCrosses(t *testing.T) {
 		"@A1:A5+1":                           false,
 		"SCALE(2)+FACT(A1)":                  false,
 		"ISEVEN({1,2})":                      true,
+		"N({1,2})":                           true,
+		"T(SEQUENCE(3))":                     true,
+		"SUM(T(SEQUENCE(3)))":                false, // SUM makes one value of them
+		"N(A1:A3)":                           false,
 		"ISEVEN(A1)":                         false,
 		"COUNTIF(A1:A5,{1,2})":               true,
 		"SUM(COUNTIF(A1:A5,{1,2}))":          false,
