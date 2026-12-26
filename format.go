@@ -182,7 +182,7 @@ func openWorkbook(name string, data []byte, l Limits) (*ot.Tree, trame.File, err
 	if err != nil {
 		return nil, nil, err
 	}
-	return tree, &workbook{doc: doc, calc: xlsx.NewCalc(tree, formula.Options{FileName: path.Base(name)})}, nil
+	return tree, &workbook{doc: doc, calc: doc.NewCalc(tree, formula.Options{FileName: path.Base(name)})}, nil
 }
 
 func openCSV(name string, data []byte, _ Limits) (*ot.Tree, trame.File, error) {

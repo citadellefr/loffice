@@ -26,6 +26,26 @@ type Source interface {
 	Name(name string, sheet int) (string, bool)
 }
 
+// Books is a source or a book that has values of other workbooks, those
+// the file keeps of what its formulas read there.
+type Books interface {
+	// External gives the handles of the sheets of another workbook, from
+	// first to last or first alone, false unless the values of all are
+	// known. book is what the reference holds between its brackets. The
+	// handles are negative and serve Value, Each and Size as those of the
+	// sheets do; the values never change.
+	External(book, first, last string) ([]int, bool)
+}
+
+// external finds the sheets of a reference to another workbook, given a
+// source or a book.
+func external(b any, r *Ref) ([]int, bool) {
+	if bs, ok := b.(Books); ok {
+		return bs.External(r.Book, r.Sheet, r.LastSheet)
+	}
+	return nil, false
+}
+
 // Rows is a source or a book that knows the rows it hides, which SUBTOTAL
 // and AGGREGATE may leave out.
 type Rows interface {
@@ -382,6 +402,9 @@ func (e *Engine) reads(x Expr, p Pos, seen map[string]bool, f func(Area3), calls
 // readsName follows a defined name into its formula, once, or reads the
 // table of that name.
 func (e *Engine) readsName(x nameExpr, p Pos, seen map[string]bool, f func(Area3), calls func(name string)) {
+	if x.book != "" {
+		return
+	}
 	s := p.Sheet
 	if x.sheet != "" {
 		if ss, ok := e.src.Sheets(x.sheet, ""); ok {
@@ -435,12 +458,16 @@ func (e *Engine) bind(x Expr, sheet int) Expr {
 	switch x := x.(type) {
 	case refExpr:
 		r := x.ref
-		if r.Invalid || r.Book != "" {
+		if r.Invalid {
 			return boundExpr{}
 		}
 		sheets := []int{sheet}
-		if r.Sheet != "" {
-			var ok bool
+		var ok bool
+		if r.Book != "" {
+			if sheets, ok = external(e.src, r); !ok {
+				return boundExpr{lost: true}
+			}
+		} else if r.Sheet != "" {
 			if sheets, ok = e.src.Sheets(r.Sheet, r.LastSheet); !ok {
 				return boundExpr{}
 			}
@@ -449,7 +476,7 @@ func (e *Engine) bind(x Expr, sheet int) Expr {
 		for i, s := range sheets {
 			refs[i] = Area3{s, r.Area}
 		}
-		return boundExpr{refs}
+		return boundExpr{refs: refs}
 	case unaryExpr:
 		x.x = e.bind(x.x, sheet)
 		return x
@@ -1007,7 +1034,12 @@ func (e *Engine) eval(cf *cellFormula) {
 	e.stack = append(e.stack, cf)
 	c := &Context{Book: (*engineBook)(e), Sheet: p.Sheet, Row: p.Row, Col: p.Col, Locale: e.opt.Locale,
 		Now: e.opt.Now(), Rand: e.opt.Rand, Date1904: e.opt.Date1904}
-	e.fill(cf, c, c.Eval(cf.expr))
+	v := c.Eval(cf.expr)
+	if c.lost && !c.over && cf.fresh && e.src.Value(p).Type == TypeBlank {
+		// A formula just written has no value to keep.
+		v = ErrRef
+	}
+	e.fill(cf, c, v)
 	e.stack = e.stack[:len(e.stack)-1]
 	cf.busy, cf.done = false, true
 	if cf.circle != nil && e.opt.Iteration == nil {
@@ -1350,6 +1382,11 @@ func (b *engineBook) Name(name string, sheet int) (Expr, bool) {
 	}
 	b.names[key] = x
 	return x, x != nil
+}
+
+// External finds sheets of another workbook, when the source has some.
+func (b *engineBook) External(book, first, last string) ([]int, bool) {
+	return external(b.src, &Ref{Book: book, Sheet: first, LastSheet: last})
 }
 
 // Table finds a table of the source, when it has some.

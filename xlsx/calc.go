@@ -39,11 +39,24 @@ type Calc struct {
 	tables  map[string][]Table
 	defs    []formula.TableDef
 	tableID int
+	// external are the other workbooks the formulas read.
+	external []*externalBook
 }
 
 // NewCalc keeps the formulas of the tree calculated. Their values are
-// taken as they are: the file holds them.
+// taken as they are: the file holds them. A formula that reads another
+// workbook keeps its value: see Document.NewCalc.
 func NewCalc(tree *ot.Tree, opt formula.Options) *Calc {
+	return newCalc(tree, opt, nil)
+}
+
+// NewCalc keeps the formulas of a tree of the document calculated, those
+// that read other workbooks with the values the file keeps of them.
+func (d *Document) NewCalc(tree *ot.Tree, opt formula.Options) *Calc {
+	return newCalc(tree, opt, d.external)
+}
+
+func newCalc(tree *ot.Tree, opt formula.Options, external []*externalBook) *Calc {
 	if book := tree.Node("book"); book != nil {
 		_ = json.Unmarshal(book.Attrs["date1904"], &opt.Date1904)
 	}
@@ -56,7 +69,7 @@ func NewCalc(tree *ot.Tree, opt formula.Options) *Calc {
 	if opt.Rand == nil {
 		opt.Rand = rand.Float64
 	}
-	c := &Calc{tree: tree, opt: opt}
+	c := &Calc{tree: tree, opt: opt, external: external}
 	c.rebuild()
 	for _, id := range c.sheets {
 		if e := c.looksChanges(id, c.looks(id)); e != nil {
@@ -988,6 +1001,9 @@ func (c *Calc) grid(sheet int) *ot.Grid {
 }
 
 func (c *Calc) Value(p formula.Pos) formula.Value {
+	if p.Sheet < 0 {
+		return c.externalSheet(p.Sheet).value(p.Row, p.Col)
+	}
 	g := c.grid(p.Sheet)
 	if g == nil {
 		return formula.Value{}
@@ -996,6 +1012,10 @@ func (c *Calc) Value(p formula.Pos) formula.Value {
 }
 
 func (c *Calc) Each(a formula.Area3, f func(row, col int, v formula.Value) bool) {
+	if a.Sheet < 0 {
+		c.externalSheet(a.Sheet).each(a.Area, f)
+		return
+	}
 	g := c.grid(a.Sheet)
 	if g == nil {
 		return
@@ -1007,6 +1027,10 @@ func (c *Calc) Each(a formula.Area3, f func(row, col int, v formula.Value) bool)
 }
 
 func (c *Calc) Size(sheet int) (int, int) {
+	if sheet < 0 {
+		x := c.externalSheet(sheet)
+		return x.rows, x.cols
+	}
 	if b, ok := c.bounds[sheet]; ok {
 		return b[0], b[1]
 	}
