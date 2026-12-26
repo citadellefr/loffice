@@ -47,6 +47,17 @@ func sheetXML(t *testing.T, pkg *opc.Package) (xml, rels string) {
 	return string(d), string(r)
 }
 
+// wantCells checks cells of the first sheet of a workbook read again, by row
+// and column.
+func wantCells(t *testing.T, tree *ot.Tree, want map[[2]int]string) {
+	t.Helper()
+	for at, v := range want {
+		if got := string(firstSheet(tree).Grid.Cell(at[0], at[1])); got != v {
+			t.Errorf("cell %v read back as %s, not %s", at, got, v)
+		}
+	}
+}
+
 func TestMergeEdited(t *testing.T) {
 	d, tree, sheet := openBlank(t)
 	apply(t, d, tree, ot.Edit{{Op: ot.OpCel, ID: sheet, Cells: []ot.Cell{
@@ -66,6 +77,7 @@ func TestMergeEdited(t *testing.T) {
 	if xml, _ = sheetXML(t, pkg); !strings.Contains(xml, `<mergeCells count="1"><mergeCell ref="A4:B5"/></mergeCells>`) {
 		t.Fatalf("merged cells after splitting one: %s", xml)
 	}
+	wantCells(t, again, map[[2]int]string{{2, 2}: `{"v":"titre"}`, {4, 1}: `{"m":[2,2],"v":1}`})
 }
 
 func TestMergeOverlap(t *testing.T) {
@@ -141,6 +153,12 @@ func TestLinkEdited(t *testing.T) {
 	if strings.Contains(rels, "mailto") || strings.Contains(rels, "example.com") || !strings.Contains(rels, "https://example.org/") {
 		t.Errorf("relationships after the edit: %s", rels)
 	}
+	wantCells(t, again, map[[2]int]string{
+		{1, 1}: `{"link":{"url":"https://example.org/"},"v":"Site"}`,
+		{2, 1}: `{"v":"Écrire"}`,
+		{3, 1}: `{"link":{"loc":"Feuil1!B2"}}`,
+		{4, 1}: ``,
+	})
 
 	apply(t, d, tree, ot.Edit{{Op: ot.OpCel, ID: sheet, Cells: []ot.Cell{cell(1, 1, `{"link":null}`), cell(3, 1, `{"link":null}`)}}})
 	pkg, again = reopen(t, d, tree)
@@ -148,6 +166,7 @@ func TestLinkEdited(t *testing.T) {
 	if strings.Contains(xml, "hyperlink") || rels != "" {
 		t.Errorf("links left after all were removed: %s %s", xml, rels)
 	}
+	wantCells(t, again, map[[2]int]string{{1, 1}: `{"v":"Site"}`, {2, 1}: `{"v":"Écrire"}`, {3, 1}: ``})
 }
 
 func TestLinkChecked(t *testing.T) {

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/citadellefr/loffice/formula"
 	"github.com/citadellefr/loffice/xlsx"
@@ -711,11 +710,6 @@ func (a *Agent) selectionAfter(e ot.Edit) (any, bool) {
 type cellSelection struct {
 	Node  string `json:"n"`
 	Cells [4]int `json:"c"`
-}
-
-// textLen is the length of a text in UTF-16 code units, as flows count.
-func textLen(s string) int {
-	return len(utf16.Encode([]rune(s)))
 }
 
 // previewDirect tells what a batch would do in a document without

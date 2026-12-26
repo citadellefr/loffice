@@ -110,13 +110,6 @@ func edit(f file, tree *ot.Tree, id string, attrs ot.Values) error {
 	return nil
 }
 
-func setChart(t *testing.T, f file, tree *ot.Tree, id string, c *chart.Chart) {
-	t.Helper()
-	if err := edit(f, tree, id, ot.Values{chartpart.ChartKey: c.JSON()}); err != nil {
-		t.Fatalf("chart refused: %v", err)
-	}
-}
-
 func setTable(f file, tree *ot.Tree, id string, table *xlsx.ChartTable) error {
 	data, err := json.Marshal(table)
 	if err != nil {

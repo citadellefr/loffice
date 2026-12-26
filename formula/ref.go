@@ -59,13 +59,15 @@ func readRef(f string, i int) (*Ref, int, bool) {
 	return r, n + m, true
 }
 
-// splitPrefix reads a sheet prefix without its "!".
+// splitPrefix reads a sheet prefix without its "!". The text of a name or of
+// INDIRECT comes unchecked: a lone "[" or "'" stays part of the sheet name.
 func splitPrefix(p string) (book, sheet, last string) {
 	if strings.HasPrefix(p, "[") {
-		end := strings.IndexByte(p, ']')
-		book, p = p[1:end], p[end+1:]
+		if end := strings.IndexByte(p, ']'); end > 0 {
+			book, p = p[1:end], p[end+1:]
+		}
 	}
-	if strings.HasPrefix(p, "'") {
+	if len(p) > 1 && strings.HasPrefix(p, "'") {
 		p = strings.ReplaceAll(p[1:len(p)-1], "''", "'")
 		if strings.HasPrefix(p, "[") {
 			if end := strings.IndexByte(p, ']'); end > 0 {

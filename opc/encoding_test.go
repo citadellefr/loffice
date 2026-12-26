@@ -28,6 +28,8 @@ func TestEncodedParts(t *testing.T) {
 		"utf-8":           {`<?xml version="1.0" encoding="UTF-8"?><a>é</a>`, `<?xml version="1.0" encoding="UTF-8"?><a>é</a>`},
 		"no declaration":  {`<a>é</a>`, `<a>é</a>`},
 		"no encoding":     {`<?xml version="1.0"?><a>é</a>`, `<?xml version="1.0"?><a>é</a>`},
+		"not utf-8":       {"<a b=\"\x8a\"><![CDATA[\xe9]]></a>", "<a b=\"\uFFFD\"><![CDATA[\uFFFD]]></a>"},
+		"not ascii":       {"<?xml version=\"1.0\" encoding=\"ascii\"?><a>\xff</a>", "<?xml version=\"1.0\" encoding=\"ascii\"?><a>\uFFFD</a>"},
 		"latin-1":         {"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>S\xe9rie \xa0</a>", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a>Série  </a>"},
 		"single quotes":   {"<?xml version='1.0' encoding = 'iso-8859-1' ?><a>\xe9</a>", "<?xml version='1.0' encoding = 'UTF-8' ?><a>é</a>"},
 		"windows-1252":    {"<?xml version=\"1.0\" encoding=\"windows-1252\"?><a>\x80 \x93x\x94</a>", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a>€ “x”</a>"},

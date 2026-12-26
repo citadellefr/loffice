@@ -379,6 +379,8 @@ func TestEval(t *testing.T) {
 		`SUM(OFFSET(C1,1,0,2,1))`:                                         "50",
 		`INDIRECT("C2")`:                                                  "20",
 		`SUM(INDIRECT("Data!A1:A2"))`:                                     "300",
+		`INDIRECT("'!R1C1",FALSE)`:                                        "#REF!",
+		`INDIRECT("[x!R1C1",FALSE)`:                                       "#REF!",
 		`ADDRESS(2,3)`:                                                    `"$C$2"`,
 		`ADDRESS(2,3,4,TRUE,"Ma feuille")`:                                `"'Ma feuille'!C2"`,
 		`SUM(TRANSPOSE(C1:C3))`:                                           "60",

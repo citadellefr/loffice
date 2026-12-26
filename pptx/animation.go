@@ -64,7 +64,6 @@ const (
 )
 
 var (
-	classes   = []string{"entr", "emph", "exit", "path"}
 	nodeTypes = map[string]string{"click": "clickEffect", "with": "withEffect", "after": "afterEffect"}
 	triggers  = map[string]string{"clickEffect": "click", "withEffect": "with", "afterEffect": "after"}
 )
