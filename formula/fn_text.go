@@ -253,7 +253,7 @@ func init() {
 			}
 			return Str("")
 		}),
-		"TEXT": formatting(2, 2, func(c *Context, v []Value, parse func(string) *Format) Value {
+		"TEXT": formatting(2, 2, func(c *Context, _, v []Value, parse func(string) *Format) Value {
 			code, err := c.text(v[1])
 			if err != nil {
 				return *err
@@ -274,39 +274,42 @@ func init() {
 			}
 			return textResult(c.Locale.Format(x.Num, f, c.Date1904))
 		}),
-		"NUMBERVALUE": byValue(1, 3, func(c *Context, v []Value) Value {
-			s, err := c.text(v[0])
-			if err != nil {
-				return *err
-			}
-			l := &Locale{Decimal: c.Locale.Decimal, Groups: c.Locale.Groups}
-			if len(v) > 1 && v[1].Type != TypeBlank {
-				d, err := c.text(v[1])
-				if err != nil || d == "" {
-					return ErrValue
-				}
-				l.Decimal = d[:1]
-			}
-			if len(v) > 2 && v[2].Type != TypeBlank {
-				g, err := c.text(v[2])
+		"NUMBERVALUE": {min: 1, max: 3, prepare: func(c *Context, asked []Value) func(v []Value) Value {
+			decimal, group := given(asked, 1), given(asked, 2)
+			return func(v []Value) Value {
+				s, err := c.text(v[0])
 				if err != nil {
+					return *err
+				}
+				l := &Locale{Decimal: c.Locale.Decimal, Groups: c.Locale.Groups}
+				if decimal {
+					d, err := c.text(v[1])
+					if err != nil || d == "" {
+						return ErrValue
+					}
+					l.Decimal = d[:1]
+				}
+				if group {
+					g, err := c.text(v[2])
+					if err != nil {
+						return ErrValue
+					}
+					l.Groups = []string{g}
+				}
+				n, ok := number(strings.ReplaceAll(s, " ", ""), l)
+				if !ok {
 					return ErrValue
 				}
-				l.Groups = []string{g}
+				return Num(n)
 			}
-			n, ok := number(strings.ReplaceAll(s, " ", ""), l)
-			if !ok {
-				return ErrValue
-			}
-			return Num(n)
-		}),
-		"FIXED": formatting(1, 3, func(c *Context, v []Value, parse func(string) *Format) Value {
+		}},
+		"FIXED": formatting(1, 3, func(c *Context, asked, v []Value, parse func(string) *Format) Value {
 			n, err := c.number(v[0])
 			if err != nil {
 				return *err
 			}
 			d := 2.0
-			if len(v) > 1 && v[1].Type != TypeBlank {
+			if given(asked, 1) {
 				if d, err = c.number(v[1]); err != nil {
 					return *err
 				}
@@ -327,7 +330,7 @@ func init() {
 			n = roundWith(n, int(d), math.Round)
 			return Str(c.Locale.Format(n, parse(code), c.Date1904))
 		}),
-		"DOLLAR": formatting(1, 2, func(c *Context, v []Value, parse func(string) *Format) Value {
+		"DOLLAR": formatting(1, 2, func(c *Context, _, v []Value, parse func(string) *Format) Value {
 			n, err := c.number(v[0])
 			if err != nil {
 				return *err
@@ -401,9 +404,9 @@ func text1Value(f func(string) Value) *function {
 
 // formatting is a function writing numbers with format codes, taken value
 // by value. parse reads a code, and keeps the last one read: many values are
-// most often written with one.
-func formatting(min, max int, f func(c *Context, v []Value, parse func(string) *Format) Value) *function {
-	return &function{min: min, max: max, prepare: func(c *Context, _ []Value) func(v []Value) Value {
+// most often written with one. asked are the arguments as written.
+func formatting(min, max int, f func(c *Context, asked, v []Value, parse func(string) *Format) Value) *function {
+	return &function{min: min, max: max, prepare: func(c *Context, asked []Value) func(v []Value) Value {
 		var last string
 		var read *Format
 		parse := func(code string) *Format {
@@ -412,7 +415,7 @@ func formatting(min, max int, f func(c *Context, v []Value, parse func(string) *
 			}
 			return read
 		}
-		return func(v []Value) Value { return f(c, v, parse) }
+		return func(v []Value) Value { return f(c, asked, v, parse) }
 	}}
 }
 
@@ -483,6 +486,7 @@ func find(search bool) *function {
 func around(before bool) *function {
 	return &function{min: 2, max: 6, prepare: func(c *Context, v []Value) func(v []Value) Value {
 		delims, bad := c.delimiters(v, 1)
+		counted := given(v, 2)
 		return func(v []Value) Value {
 			s, err := c.text(v[0])
 			if err != nil {
@@ -492,7 +496,7 @@ func around(before bool) *function {
 				return *bad
 			}
 			n := 1.0
-			if len(v) > 2 && v[2].Type != TypeBlank {
+			if counted {
 				if n, err = c.number(v[2]); err != nil {
 					return *err
 				}

@@ -143,6 +143,21 @@ func TestTextTotals(t *testing.T) {
 	})
 }
 
+// A cell that is empty is not an argument left out.
+func TestTextEmptyCell(t *testing.T) {
+	textCases(t, textBook(), []struct{ f, want string }{
+		{`FIXED(12.5,Z1)`, "13"},
+		{`FIXED(12.5,)`, "12.50"},
+		{`ARRAYTOTEXT(FIXED(12.5,Z1:Z2),1)`, `{"13";"13"}`},
+		{`NUMBERVALUE("2.5",Z1)`, "#VALUE!"},
+		{`NUMBERVALUE("1,000",".",Z1)`, "#VALUE!"},
+		{`TEXTBEFORE("a-b","-",Z1)`, "#VALUE!"},
+		{`TEXTAFTER("a-b","-",Z1)`, "#VALUE!"},
+		{`TEXTBEFORE("a-b","-",)`, "a"},
+		{`ARRAYTOTEXT(TEXTSPLIT("a,b;c",",",";",,,Z1),1)`, `{"a","b";"c",}`},
+	})
+}
+
 // TestTextOfRow checks that an ordinary formula reads a range given for a
 // single text by its own row.
 func TestTextOfRow(t *testing.T) {

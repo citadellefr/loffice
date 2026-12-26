@@ -56,6 +56,7 @@ func init() {
 			}
 			cols, badCols := c.delimiters(v, 1)
 			rows, badRows := c.delimiters(v, 2)
+			padded := given(v, 5) // an empty cell pads with nothing
 			return c.spread("TEXTSPLIT", v, func(v []Value) Value {
 				s, err := c.text(v[0])
 				if err != nil {
@@ -86,7 +87,10 @@ func init() {
 					}
 					fold = m == 1
 				}
-				pad := padding(c, v, 5)
+				pad := ErrNA
+				if padded {
+					pad = c.scalar(v[5])
+				}
 				var grid [][]string
 				for _, r := range splitText(s, rows, fold, skip) {
 					if cells := splitText(r, cols, fold, skip); len(cells) > 0 {
