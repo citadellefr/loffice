@@ -17,6 +17,9 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m302** Banc Chromium piloté par CDP : un raccourci avec modifiers=2 seul ne fait rien sans accessibilité, il faut envoyer un vrai rawKeyDown/keyUp de Control autour de la touche. — _ag1, t90_
 - **m304** Quand forge est injoignable, `forge run` exécute en local via systemd-run, qui remplace les `${VAR}` des arguments de la commande par l'environnement du poste (vide) et `$$` par `$` : dans un script passé à `sh -c`, écrire `$VAR` sans accolades (un `-fuzz "^${target}\$"` devient `-fuzz "^$"` et « réussit » sans rien fuzzer). — _ag3, t98_
 
+### .github/workflows/ci.yml
+- **m308** CI loffice (setup-go check-latest) : govulncheck v1.1.4 et le fuzz dépendent du dernier patch Go 1.26.x ; le go 1.26.8 de nixpkgs donne 8 vulnérabilités stdlib atteignables, et le faux échec « context deadline exceeded » en fin de -fuzztime (golang/go#75804) n'est corrigé qu'en 1.26.12. En local, forcer GOTOOLCHAIN au dernier patch (fait par shared/ci-go.sh). — _ag3, t98_
+
 ### dart/
 - **m2** (à_revérifier) Flutter et Dart ne sont pas dans le PATH de cette machine : préfixer toute commande flutter ou dart, dart format et analyze compris, par `nix shell nixpkgs#flutter -c`. — _orchestra_
 
@@ -53,6 +56,9 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### formula/range_test.go
 - **m293** (dormante : jamais utile, 0/8) formula : TestFunctionsOfHugeArguments (range_test.go) appelle toute fonction sur 70 000 cellules avec une limite de 64 Mo et 10 s ; une fonction passée en byValue doit donc allouer peu par élément (ex. : analyser un code de format une fois, aide formatting() de fn_text.go ; ne pas reconstruire un texte agrégé à chaque élément, ce que seul le mode sans -short détecte pour 2 arguments). — _ag2, t81_
+
+### opc/
+- **m309** loffice : la limite par défaut MaxPartSize est 64 MiB (20a75c3) ; une feuille de 100k×20 pèse ~72 Mo, donc loffice peut enregistrer un classeur qu'il refuse ensuite de rouvrir avec les limites par défaut (un bench ou un test de grand classeur doit passer ses propres opc.Limits). — _ag3, t98_
 
 ### xlsx/
 - **m10** Dans loffice (et dans ses worktrees a4), lancer go avec GOWORK=off : le go.work parent (/home/me/Code/Citadelle/go.work) n'inclut ni loffice ni les worktrees, et go build/vet/test échouent sinon (« directory prefix . does not contain modules listed in go.work »). `go test ./xlsx` sans -short dure ≈ 4 min : le lancer en arrière-plan ou avec un délai long. dotnet, qpdf, soffice et unzip ne sont pas installés : nix est disponible (nix shell nixpkgs#dotnet-sdk_8 etc.) pour les obtenir sans toucher au système ; pour lire un xlsx du corpus sans unzip, utiliser python3 -I avec zipfile. — _ag6, t6_
@@ -93,6 +99,9 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### mcp/tools.go
 - **m113** (à_revérifier) loffice MCP : l'outil select (curseur ou présence de l'IA) reste autorisé comme une lecture (Access.Write=false, aucun `write` déclaré dans mcp/tools.go), décision de l'hôte Citadelle : la présence ne modifie pas le document. — _orchestra_
+
+### opc/encoding.go
+- **m307** loffice : le modèle JSON ne porte que des chaînes UTF-8 valides ; opc.Package.Read (utf8XML) remplace les octets invalides d'une partie XML par U+FFFD, sinon l'aller-retour enregistrement/relecture diverge (trouvé par FuzzParts). — _ag3, t98_
 
 ### xlsx/calc.go
 - **m277** (à_revérifier) Une formule tapée est dynamique ; si son résultat tient dans une cellule, follow.mark (xlsx/calc.go) ne lui écrit cm et fa (fa = sa propre cellule) que lorsque Engine.Crosses dit que la lecture ordinaire pourrait donner autre chose, et les retire sinon : =SUM(IF(A1:A5>2,B1:B5,0)) porte cm, =SUM(A1:A5) et =A1+1 non. Sans cela, la formule changerait de résultat à la réouverture. — _ag2, t79_
