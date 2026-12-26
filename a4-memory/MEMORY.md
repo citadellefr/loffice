@@ -8,12 +8,13 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m264** (dormante : jamais utile, 0/8) loffice : aucun tag de version ne doit être posé ni publié sans l'accord transmis par sys:main/orchestra. — _orchestra_
 
 ### corpus/
-- **m256** 📌 (à_revérifier) loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
+- **m256** 📌 loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
 
 ## piège
 
 ### (général)
 - **m263** (dormante : jamais utile, 0/8) forge exécute un par un les runs lancés depuis le même répertoire : plusieurs jobs run d'une même tâche s'attendent au lieu d'avancer en parallèle. Mieux vaut un seul job qui lance ses parties en parallèle. — _ag1, t76_
+- **m302** Banc Chromium piloté par CDP : un raccourci avec modifiers=2 seul ne fait rien sans accessibilité, il faut envoyer un vrai rawKeyDown/keyUp de Control autour de la touche. — _ag1, t90_
 
 ### dart/
 - **m2** (à_revérifier) Flutter et Dart ne sont pas dans le PATH de cette machine : préfixer toute commande flutter ou dart, dart format et analyze compris, par `nix shell nixpkgs#flutter -c`. — _orchestra_
@@ -22,7 +23,10 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m6** dart format ne lit formatter.page_width (200) de dart/analysis_options.yaml qu'après `flutter pub get` (il lui faut .dart_tool/package_config.json) ; sans cela le réglage est ignoré silencieusement et la largeur reste 80. À 200, il peut laisser des `if` sans accolades sur plusieurs lignes, que flutter_lints signale (curly_braces_in_flow_control_structures) : relancer flutter analyze après dart format. — _ag1, t1_
 
 ### dart/lib/src/excel/editor.dart
-- **m284** Web xlsx, sémantique activée : un texte injecté sans touche avant que le champ de cellule existe est perdu par le navigateur (rien n'arrive à l'application) ; un clavier à touche morte est juste. Ne pas prendre l'échec d'un robot pour un défaut. — _ag1, t88_
+- **m284** (dormante : jamais utile, 0/8) Web xlsx, sémantique activée : un texte injecté sans touche avant que le champ de cellule existe est perdu par le navigateur (rien n'arrive à l'application) ; un clavier à touche morte est juste. Ne pas prendre l'échec d'un robot pour un défaut. — _ag1, t88_
+
+### dart/lib/src/text/composition.dart
+- **m301** Flutter web avec accessibilité activée : le champ de l'arbre sémantique (SemanticsTextEditingStrategy du moteur 3.47) n'écoute pas les événements de composition, les valeurs reçues ont composing = -1..-1. loffice relit la plage dans la page (page_field_web.dart, Composition.read) ; un test widget le simule avec pageComposing. — _ag1, t90_
 
 ### dart/lib/src/text/edited_text.dart
 - **m266** Flutter web : le moteur choisit son champ de saisie une seule fois (HybridTextEditing.strategy est late final), au premier usage. Si la sémantique est activée après, c'est toujours le TEXTAREA.flt-text-editing qui saisit ; un nœud champ de texte annoncé focalisé lui vole alors le focus et coupe les accents composés. — _ag1, t77_
@@ -31,11 +35,23 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### dart/lib/src/word/pages_view.dart
 - **m283** trame ne regroupe l'annulation que par l'horloge réelle (moins de 800 ms, session.dart `edit`) : une composition d'accent lente fait deux pas et Ctrl+Z montre « ^ » ; le résultat de Ctrl+Z d'un banc navigateur varie donc avec la charge. — _ag1, t88_
 
+### formula/classes.go
+- **m299** Engine.Crosses juge le genre du résultat final et les croisements : un agrégat sur un tableau calculé rend false (SUM(SEQUENCE(3)), SUM(T(SEQUENCE(3)))). Pour tester qu'une fonction propage le genre tableau, la mettre au premier niveau de la formule dans TestCrosses. — _ag2, t81_
+
 ### formula/eval_test.go
-- **m269** (à_revérifier) (dormante : jamais utile, 0/8) loffice/formula : l'aide de test eval() (formula/eval_test.go) applique c.scalar au résultat et réduit un tableau à une cellule ; pour vérifier un résultat de plage, appeler c.Eval ou passer par ARRAYTOTEXT. — _ag2, t78_
+- **m269** loffice/formula : l'aide de test eval() (formula/eval_test.go) applique c.scalar au résultat et réduit un tableau à une cellule ; pour vérifier un résultat de plage, appeler c.Eval ou passer par ARRAYTOTEXT. — _ag2, t78_
 
 ### formula/fn_lookup.go
 - **m268** (à_revérifier) (dormante : jamais utile, 0/8) loffice/formula : la recherche approchée (approximate, fn_lookup.go) avance linéairement sur les clés non comparables. blankless (sur main depuis t78) ne retire que les vides en fin de plage ; les autres clés non comparables restent parcourues pour chaque valeur cherchée, et le budget de cellules ne compte pas ce temps. — _ag2, t78_
+
+### formula/fn_text.go
+- **m294** formula : strings.ToLower change la longueur en octets de certaines lettres (Ⱥ, ẞ, İ) ; une place trouvée dans le texte en minuscules ne s'applique pas à l'original. cuts() (fn_text.go) parcourt les deux lettre à lettre. — _ag2, t81_
+
+### formula/functions.go
+- **m292** Avec byValue, une référence à une cellule vide arrive à f en TypeBlank, comme un argument omis. Si les deux diffèrent (WEEKDAY(d,Z1) donne #NUM!, WEEKDAY(d,) le type 1), lire l'omission dans prepare, sur les arguments d'origine (voir dayKindFunction, formula/fn_date.go). — _ag4, t83_
+
+### formula/range_test.go
+- **m293** (dormante : jamais utile, 0/8) formula : TestFunctionsOfHugeArguments (range_test.go) appelle toute fonction sur 70 000 cellules avec une limite de 64 Mo et 10 s ; une fonction passée en byValue doit donc allouer peu par élément (ex. : analyser un code de format une fois, aide formatting() de fn_text.go ; ne pas reconstruire un texte agrégé à chaque élément, ce que seul le mode sans -short détecte pour 2 arguments). — _ag2, t81_
 
 ### xlsx/
 - **m10** Dans loffice (et dans ses worktrees a4), lancer go avec GOWORK=off : le go.work parent (/home/me/Code/Citadelle/go.work) n'inclut ni loffice ni les worktrees, et go build/vet/test échouent sinon (« directory prefix . does not contain modules listed in go.work »). `go test ./xlsx` sans -short dure ≈ 4 min : le lancer en arrière-plan ou avec un délai long. dotnet, qpdf, soffice et unzip ne sont pas installés : nix est disponible (nix shell nixpkgs#dotnet-sdk_8 etc.) pour les obtenir sans toucher au système ; pour lire un xlsx du corpus sans unzip, utiliser python3 -I avec zipfile. — _ag6, t6_
@@ -49,17 +65,24 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ## contrat
 
+### dart/lib/src/text/composition.dart
+- **m303** trame v0.7.0 : une modification annulée dans le même pas (insertion puis suppression avec continues) laisse un pas d'annulation au delta vide ; undo ne l'écarte pas et un Ctrl+Z ne change rien à l'écran. — _ag1, t90_
+
 ### formula/budget.go
 - **m262** loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
 
 ### formula/classes.go
-- **m276** Formule ordinaire (ni cm ni t="array") : Engine.set la réécrit une seule fois par ordinary() (formula/classes.go), qui croise avec la ligne ou la colonne de la cellule toute plage donnée là où une valeur seule est attendue ; eval, mapValues, zip et combine n'ont rien à savoir. Une fonction déclare ses arguments par des lettres dans la table classes : v valeur seule, r référence, a tableau (rien n'est croisé dessous), V et R idem mais retour au mode de la formule ; la dernière lettre se répète, une paire se répète entre parenthèses. Une fonction absente de la table attend des valeurs seules partout : toute nouvelle fonction qui prend une plage ou un tableau doit y être ajoutée, et dans gives si elle rend un tableau ou une référence. SetDynamic, formules matricielles, noms définis, mises en forme conditionnelles et validations ne sont jamais croisés. — _ag2, t79_
+- **m276** (à_revérifier) Formule ordinaire (ni cm ni t="array") : Engine.set la réécrit une seule fois par ordinary() (formula/classes.go), qui croise avec la ligne ou la colonne de la cellule toute plage donnée là où une valeur seule est attendue ; eval, mapValues, zip et combine n'ont rien à savoir. Une fonction déclare ses arguments par des lettres dans la table classes : v valeur seule, r référence, a tableau (rien n'est croisé dessous), V et R idem mais retour au mode de la formule ; la dernière lettre se répète, une paire se répète entre parenthèses. Une fonction absente de la table attend des valeurs seules partout : toute nouvelle fonction qui prend une plage ou un tableau doit y être ajoutée, et dans gives si elle rend un tableau ou une référence. SetDynamic, formules matricielles, noms définis, mises en forme conditionnelles et validations ne sont jamais croisés. — _ag2, t79_
 
 ### formula/eval.go
 - **m279** (à_revérifier) Moteur formula : le + unaire d'une plage de plusieurs cellules rend un tableau (Eval de unaryExpr), celui d'une cellule seule rend sa référence. Une fonction qui refuse une plage mais accepte un tableau (ISEVEN, ISODD) ne regarde que le type de la valeur, jamais l'écriture de son argument. — _ag2, t79_
 
 ### formula/fn_logic.go
-- **m261** loffice, paquet formula (t76, 25/12/2026) : IF, IFERROR et IFNA combinent condition, branches et repli élément par élément (combine, partagé avec zip) ; chaque branche est évaluée au plus une fois, seulement si une cellule la prend, et une branche non évaluée n'agrandit pas le résultat. — _ag1, t76_
+- **m261** (à_revérifier) loffice, paquet formula (t76, 25/12/2026) : IF, IFERROR et IFNA combinent condition, branches et repli élément par élément (combine, partagé avec zip) ; chaque branche est évaluée au plus une fois, seulement si une cellule la prend, et une branche non évaluée n'agrandit pas le résultat. — _ag1, t76_
+- **m295** (à_revérifier) (dormante : jamais utile, 0/8) formula : N et T (aide referenced, fn_logic.go) lisent une plage par sa première cellule, même en formule ordinaire, et un tableau valeur par valeur ; classes.go les traite comme des arguments qui propagent la forme d'un tableau. — _ag2, t81_
+
+### formula/fn_lookup.go
+- **m291** (dormante : jamais utile, 0/8) ROW et COLUMN d'une plage de plusieurs lignes ou colonnes rendent un tableau de tous les numéros (c.places dans formula/fn_lookup.go) ; les fonctions non traitées valeur par valeur n'en prennent que le premier (c.number passe par c.scalar). — _ag3, t82_
 
 ### formula/functions.go
 - **m289** Formules loffice : une fonction qui rend un résultat par valeur se déclare avec byValue(min, max, f) (formula/functions.go) et sa chaîne de classes dans `classes` (formula/classes.go) : les arguments v, V ou t arrivent à f en valeurs seules (diffusion de combine, #N/A au-delà d'un tableau trop petit), les r, R et a entiers ; t = une plage de plusieurs cellules donne #VALUE!, un tableau est accepté (Utilitaire d'analyse). Exemple : "ISEVEN": "t" et byValue(1, 1, func(c *Context, v []Value) Value {…}) ; une fonction qui lit ses plages une seule fois pour tous les résultats fixe `prepare` elle-même, comme ifs (formula/criteria.go) pour COUNTIF et SUMIFS. — _ag2, t80_
