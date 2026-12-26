@@ -19,7 +19,8 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m263** (dormante : jamais utile, 0/8) forge exécute un par un les runs lancés depuis le même répertoire : plusieurs jobs run d'une même tâche s'attendent au lieu d'avancer en parallèle. Mieux vaut un seul job qui lance ses parties en parallèle. — _ag1, t76_
 - **m302** Banc Chromium piloté par CDP : un raccourci avec modifiers=2 seul ne fait rien sans accessibilité, il faut envoyer un vrai rawKeyDown/keyUp de Control autour de la touche. — _ag1, t90_
 - **m304** Quand forge est injoignable, `forge run` exécute en local via systemd-run, qui remplace les `${VAR}` des arguments de la commande par l'environnement du poste (vide) et `$$` par `$` : dans un script passé à `sh -c`, écrire `$VAR` sans accolades (un `-fuzz "^${target}\$"` devient `-fuzz "^$"` et « réussit » sans rien fuzzer). — _ag3, t98_
-- **m315** loffice : par mcp__a4__run, `forge run --avec corpus/files` échoue (corpus ignoré par git, absent de l'instantané) ; le copier d'abord depuis le worktree : `mkdir -p corpus && cp -r <worktree>/corpus/files corpus/ && forge run --avec corpus/files …`. — _ag2, t85_
+- **m315** (dormante : jamais utile, 0/8) loffice : par mcp__a4__run, `forge run --avec corpus/files` échoue (corpus ignoré par git, absent de l'instantané) ; le copier d'abord depuis le worktree : `mkdir -p corpus && cp -r <worktree>/corpus/files corpus/ && forge run --avec corpus/files …`. — _ag2, t85_
+- **m322** La sonde sonde-corpus_probe_test.go.txt appelle NewCalc(tree, …) : pour les liens externes, garder le Document rendu par Open et appeler d.NewCalc(tree, …), sinon les formules liées gardent seulement leur valeur enregistrée. — _ag4, t91_
 
 ### .github/workflows/ci.yml
 - **m308** (dormante : jamais utile, 0/8) CI loffice (setup-go check-latest) : govulncheck v1.1.4 et le fuzz dépendent du dernier patch Go 1.26.x (le 1.26.8 de nixpkgs donne 8 vulnérabilités stdlib atteignables et un faux « context deadline exceeded » en fin de -fuzztime, golang/go#75804, corrigé en 1.26.12). Pour jouer les jobs go, bench et fuzz hors de GitHub, lancer depuis la racine d'une copie de loffice `sh ci-go.sh lint|race|tests|bench|fuzz1|fuzz2` (script du dossier shared du système loffice), qui force GOTOOLCHAIN au dernier patch. — _ag3, t98_
@@ -65,6 +66,9 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### xlsx/
 - **m10** Dans loffice (et ses worktrees a4), lancer go avec GOWORK=off : le go.work parent (/home/me/Code/Citadelle/go.work) ne les inclut pas, et go build/vet/test échouent sinon (« directory prefix . does not contain modules listed in go.work »). `go test ./xlsx` sans -short dure ≈ 4 min, et la suite corpus complète de xlsx sous -race ≈ 18 min en local : lancer en async ou avec un délai long (go test -timeout 25m, timeout_s=1800). dotnet, qpdf, soffice et unzip ne sont pas installés : les obtenir par nix (nix shell nixpkgs#dotnet-sdk_8 etc.) ; pour lire un xlsx du corpus sans unzip, python3 -I avec zipfile. — _ag6, t6_
 
+### xlsx/calc.go
+- **m321** Excel enregistre #SPILL! comme t="e" #VALUE! avec vm= vers xl/richData/rdrichvalue.xml (errorType 8). Un écart « #VALUE! enregistré, #SPILL! calculé » du corpus n'est donc pas une erreur du moteur si errorType vaut 8. — _ag4, t91_
+
 ### xlsx/corpus_test.go
 - **m281** loffice : l'instantané de l'outil run (merge_checks lancés par run compris) n'emporte pas corpus/files (ignoré par git), même avec `forge run --avec corpus/files` : les tests du corpus y sont sautés sans échec. Pour les exécuter, commencer cmd par `mkdir -p corpus && cp -r --reflink=auto /home/me/Code/Citadelle/loffice/corpus/files corpus/files` (copie, pas de lien symbolique), puis effacer cette copie à la fin. — _ag3, t89_
 
@@ -80,7 +84,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m303** trame v0.7.0 : une modification annulée dans le même pas (insertion puis suppression avec continues) laisse un pas d'annulation au delta vide ; undo ne l'écarte pas et un Ctrl+Z ne change rien à l'écran. — _ag1, t90_
 
 ### formula/budget.go
-- **m262** loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
+- **m262** (à_revérifier) loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
 
 ### formula/classes.go
 - **m276** (à_revérifier) Formule ordinaire (ni cm ni t="array") : Engine.set la réécrit une fois par ordinary() (formula/classes.go), qui croise avec la ligne ou la colonne de la cellule toute plage donnée là où une valeur seule est attendue ; eval, zip et combine n'ont rien à savoir. La table classes donne une lettre par argument : v valeur seule, r plage ou tableau tel quel, a tableau (rien n'est croisé dessous), V et R comme v et r mais croisés même sous un a, t valeur ou tableau (plage de plusieurs cellules : #VALUE!) ; la dernière lettre se répète, une paire entre parenthèses. Une fonction absente de la table attend des valeurs seules partout : en ajouter toute nouvelle qui prend une plage ou un tableau, et la mettre dans gives si elle rend un tableau ou une référence. SetDynamic, formules matricielles, noms définis, mises en forme conditionnelles et validations ne sont jamais croisés. — _ag2, t79_
@@ -89,14 +93,14 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m279** (à_revérifier) Moteur formula : le + unaire d'une plage de plusieurs cellules rend un tableau (Eval de unaryExpr), celui d'une cellule seule rend sa référence. Une fonction qui refuse une plage mais accepte un tableau (ISEVEN, ISODD) ne regarde que le type de la valeur, jamais l'écriture de son argument. — _ag2, t79_
 
 ### formula/fn_logic.go
-- **m261** loffice, paquet formula (t76, 25/12/2026) : IF, IFERROR et IFNA combinent condition, branches et repli élément par élément (combine, partagé avec zip) ; chaque branche est évaluée au plus une fois, seulement si une cellule la prend, et une branche non évaluée n'agrandit pas le résultat. — _ag1, t76_
+- **m261** (à_revérifier) loffice, paquet formula (t76, 25/12/2026) : IF, IFERROR et IFNA combinent condition, branches et repli élément par élément (combine, partagé avec zip) ; chaque branche est évaluée au plus une fois, seulement si une cellule la prend, et une branche non évaluée n'agrandit pas le résultat. — _ag1, t76_
 - **m295** (à_revérifier) (dormante : jamais utile, 0/8) formula : N et T (aide referenced, fn_logic.go) lisent une plage par sa première cellule, même en formule ordinaire, et un tableau valeur par valeur ; classes.go les traite comme des arguments qui propagent la forme d'un tableau. — _ag2, t81_
 
 ### formula/fn_lookup.go
-- **m291** (dormante : jamais utile, 0/8) ROW et COLUMN d'une plage de plusieurs lignes ou colonnes rendent un tableau de tous les numéros (c.places dans formula/fn_lookup.go) ; les fonctions non traitées valeur par valeur n'en prennent que le premier (c.number passe par c.scalar). — _ag3, t82_
+- **m291** (à_revérifier) (dormante : jamais utile, 0/8) ROW et COLUMN d'une plage de plusieurs lignes ou colonnes rendent un tableau de tous les numéros (c.places dans formula/fn_lookup.go) ; les fonctions non traitées valeur par valeur n'en prennent que le premier (c.number passe par c.scalar). — _ag3, t82_
 
 ### formula/functions.go
-- **m289** Formules loffice : une fonction qui rend un résultat par valeur se déclare avec byValue(min, max, f) (formula/functions.go) et sa chaîne de classes dans `classes` (formula/classes.go) : les arguments v, V ou t arrivent à f en valeurs seules (diffusion de combine, #N/A au-delà d'un tableau trop petit), les r, R et a entiers ; t = une plage de plusieurs cellules donne #VALUE!, un tableau est accepté (Utilitaire d'analyse). Exemple : "ISEVEN": "t" et byValue(1, 1, func(c *Context, v []Value) Value {…}) ; une fonction qui lit ses plages une seule fois pour tous les résultats fixe `prepare` elle-même, comme ifs (formula/criteria.go) pour COUNTIF et SUMIFS. — _ag2, t80_
+- **m289** (à_revérifier) Formules loffice : une fonction qui rend un résultat par valeur se déclare avec byValue(min, max, f) (formula/functions.go) et sa chaîne de classes dans `classes` (formula/classes.go) : les arguments v, V ou t arrivent à f en valeurs seules (diffusion de combine, #N/A au-delà d'un tableau trop petit), les r, R et a entiers ; t = une plage de plusieurs cellules donne #VALUE!, un tableau est accepté (Utilitaire d'analyse). Exemple : "ISEVEN": "t" et byValue(1, 1, func(c *Context, v []Value) Value {…}) ; une fonction qui lit ses plages une seule fois pour tous les résultats fixe `prepare` elle-même, comme ifs (formula/criteria.go) pour COUNTIF et SUMIFS. — _ag2, t80_
 
 ### mcp/
 - **m5** (à_revérifier) Contraintes de l'hôte (serveur Citadelle, Héraut) pour le MCP de loffice : voie principale = http.Handler monté par le serveur et appelé par Héraut en HTTP depuis son conteneur (stdio = dev local seulement). mcp.Config.Authorize vérifie à chaque requête que le service appelant est autorisé par l'admin (modèle Services v3) et, quand la requête nomme un utilisateur et un document, que cet utilisateur peut le lire (le modifier si Write) et a consenti à ce que l'IA le fasse pour lui ; l'IA n'a aucun droit propre. Auteur Word = nom stable de l'IA, demandeur en métadonnée du lot, UndoMine par demandeur ; aperçu puis application avec version, échec sans écrasement ; délais de plusieurs dizaines de secondes ; rien d'exposé ni d'affiché si l'hôte n'active pas l'IA. — _orchestra_
@@ -109,6 +113,9 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### xlsx/calc.go
 - **m277** (à_revérifier) Une formule tapée est dynamique ; si son résultat tient dans une cellule, follow.mark (xlsx/calc.go) ne lui écrit cm et fa (fa = sa propre cellule) que lorsque Engine.Crosses dit que la lecture ordinaire pourrait donner autre chose, et les retire sinon : =SUM(IF(A1:A5>2,B1:B5,0)) porte cm, =SUM(A1:A5) et =A1+1 non. Sans cela, la formule changerait de résultat à la réouverture. — _ag2, t79_
+
+### xlsx/external.go
+- **m320** Liens externes du tableur : utiliser Document.NewCalc (et non la fonction NewCalc) pour que les formules [N]Feuille!A1 lisent le cache de xl/externalLinks. Les feuilles externes ont des identifiants négatifs dans Value/Each/Size ; sans cache, Context.lose() abandonne toute la formule et la cellule garde sa valeur. — _ag4, t91_
 
 ### xlsx/looks.go
 - **m280** Mises en forme conditionnelles (xlsx/looks.go) : la formule d'une règle est de type tableau (OpenOffice « Microsoft Excel File Format » 3.2.4), jamais ordinaire : aucune plage n'y est croisée avec la ligne de la cellule, et d'un tableau seule la première valeur compte, pour toutes les cellules de la règle. — _ag2, t79_
