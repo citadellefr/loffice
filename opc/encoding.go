@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/citadellefr/loffice/internal/charset"
 	"github.com/citadellefr/loffice/internal/xmltok"
@@ -13,19 +14,19 @@ import (
 
 // utf8XML turns the content of the XML part name into UTF-8, from the encoding its
 // declaration names or its byte order mark shows, and makes the declaration
-// say so. Office reads these encodings; a UTF-8 part is returned as it is.
+// say so. Office reads these encodings; a valid UTF-8 part is returned as it is.
 func utf8XML(name string, data []byte) ([]byte, error) {
 	if bytes.HasPrefix(data, []byte{0xFF, 0xFE}) || bytes.HasPrefix(data, []byte{0xFE, 0xFF}) {
 		return fixDeclaration(utf16Text(data)), nil
 	}
 	if !bytes.HasPrefix(data, []byte("<?xml")) {
-		return data, nil
+		return validUTF8(data), nil
 	}
 	from, to := encodingValue(data)
 	var text string
 	switch encoding := string(data[from:to]); strings.ToLower(encoding) {
 	case "", "utf-8", "utf8", "us-ascii", "ascii":
-		return data, nil
+		return validUTF8(data), nil
 	case "iso-8859-1", "iso_8859-1", "latin1":
 		text = latin1(data)
 	case "windows-1252", "cp1252":
@@ -34,6 +35,16 @@ func utf8XML(name string, data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %s: encoding %q", ErrInvalid, name, encoding)
 	}
 	return fixDeclaration(text), nil
+}
+
+// validUTF8 replaces with U+FFFD what is no UTF-8 in a part that claims to
+// be: the models carry strings as JSON, which cannot hold such bytes, and a
+// part rewritten from them would not read back the same.
+func validUTF8(data []byte) []byte {
+	if utf8.Valid(data) {
+		return data
+	}
+	return bytes.ToValidUTF8(data, []byte("\uFFFD"))
 }
 
 // encodingValue is where the encoding named by the XML declaration is, an
