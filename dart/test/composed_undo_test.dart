@@ -219,10 +219,15 @@ void main() {
           await open(tester);
           await accent(tester);
           final dead = text();
+          final unaligned = '${hub.doc[flow]!.text}';
           await tester.tap(find.byIcon(Icons.format_align_center).first);
           await settle(tester);
+          // long enough for trame to keep "ê" apart from the button's step
+          await pause(tester);
           await compose(tester, 'ê');
           expect(await undo(tester), dead);
+          // one Ctrl+Z took the accent only: the text is still centred
+          expect('${hub.doc[flow]!.text}', isNot(unaligned));
           await finish(tester);
         });
 
