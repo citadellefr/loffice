@@ -16,6 +16,7 @@ func TestTokens(t *testing.T) {
 		`Sheet1:Sheet3!A1 + [1]Data!$A$1`:     "Reference Space Operator Space Reference",
 		`1:3 A:A`:                             "Reference Space Reference",
 		`Sheet1!#REF!+Total+Sheet1!Total`:     "Reference Operator Name Operator Name",
+		`[1]!Total*[2]Sheet1!Total+[@Col]`:    "Name Operator Name Operator Name",
 		`_xlfn.XLOOKUP(A1,B:B,C:C)`:           "Function Reference Comma Reference Comma Reference Close",
 		`TRUE+false+A1#`:                      "Bool Operator Bool Operator Reference Operator",
 		`XFD1048576+XFE1+A1048577`:            "Reference Operator Name Operator Name",

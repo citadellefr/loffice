@@ -46,7 +46,8 @@ type Context struct {
 }
 
 // ErrUnsupported is what a formula gives when it calls a function the
-// engine does not know: the cell keeps the value Excel last saved.
+// engine does not know, or reads another workbook whose values it does not
+// have: the cell keeps the value Excel last saved.
 var ErrUnsupported = Err("#UNSUPPORTED")
 
 // maxDepth bounds names defined by names.
@@ -77,7 +78,18 @@ func (c *Context) Eval(e Expr) Value {
 	if c.over {
 		return ErrNum
 	}
+	if outer && c.lost {
+		return ErrUnsupported
+	}
 	return v
+}
+
+// lose gives up the formula being calculated, which reads another workbook
+// whose values are not known: it is ErrUnsupported as a whole, whatever its
+// functions make of the error, so that its cell keeps its value.
+func (c *Context) lose() Value {
+	c.lost = true
+	return ErrUnsupported
 }
 
 func (c *Context) eval(e Expr) Value {
@@ -97,6 +109,9 @@ func (c *Context) eval(e Expr) Value {
 	case refExpr:
 		return c.ref(e.ref)
 	case boundExpr:
+		if e.lost {
+			return c.lose()
+		}
 		if e.refs == nil {
 			return ErrRef
 		}
@@ -174,19 +189,22 @@ func (c *Context) Result(e Expr) Value {
 }
 
 func (c *Context) ref(r *Ref) Value {
-	if r.Invalid || r.Book != "" {
+	if r.Invalid {
 		return ErrRef
 	}
 	sheets := []int{c.Sheet}
-	if r.Sheet != "" {
-		var ok bool
+	var ok bool
+	if r.Book != "" {
+		if sheets, ok = external(c.Book, r); !ok {
+			return c.lose()
+		}
+	} else if r.Sheet != "" {
 		if sheets, ok = c.Book.Sheets(r.Sheet, r.LastSheet); !ok {
 			return ErrRef
 		}
 	}
 	area := r.Area
 	if c.MoveRows != 0 || c.MoveCols != 0 {
-		var ok bool
 		if area, ok = area.translate(c.MoveRows, c.MoveCols); !ok {
 			return ErrRef
 		}
@@ -205,6 +223,9 @@ func (c *Context) spill(v Value) Value {
 	}
 	if v.Type != TypeRange || len(v.Refs) != 1 || v.Refs[0].R1 != v.Refs[0].R2 || v.Refs[0].C1 != v.Refs[0].C2 {
 		return ErrRef
+	}
+	if v.Refs[0].Sheet < 0 {
+		return c.lose()
 	}
 	b, ok := c.Book.(interface {
 		Spill(sheet, row, col int) (Value, bool)
@@ -234,6 +255,9 @@ func (c *Context) structured(s Structured) Value {
 }
 
 func (c *Context) name(e nameExpr) Value {
+	if e.book != "" {
+		return c.lose()
+	}
 	if s, ok := ParseStructured(e.name); ok && e.sheet == "" {
 		return c.structured(s)
 	}

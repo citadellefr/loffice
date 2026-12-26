@@ -306,6 +306,9 @@ func (r *reading) call(x callExpr, forced bool) (Expr, kind) {
 
 // name is the kind of a defined name, of one LET gives or of a table.
 func (r *reading) name(x nameExpr) kind {
+	if x.book != "" {
+		return one
+	}
 	if r.e == nil {
 		return area
 	}

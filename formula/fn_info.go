@@ -27,6 +27,9 @@ func init() {
 			}
 			v := c.Eval(args[0])
 			if v.Type == TypeRange {
+				if v.Refs[0].Sheet < 0 {
+					return c.lose()
+				}
 				return Num(float64(v.Refs[0].Sheet + 1))
 			}
 			name, err := c.text(v)
@@ -70,6 +73,9 @@ func init() {
 				return ErrNA
 			}
 			a := v.Refs[0]
+			if a.Sheet < 0 {
+				return c.lose()
+			}
 			text, ok := b.FormulaText(a.Sheet, a.R1, a.C1)
 			if !ok {
 				return ErrNA
@@ -293,6 +299,9 @@ func cellReadsValue(kind string) bool {
 func (c *Context) cell(kind string, at Area3) Value {
 	switch kind {
 	case "address", "adresse":
+		if at.Sheet < 0 {
+			return c.lose()
+		}
 		return Str(colName(at.C1, true) + rowName(at.R1, true))
 	case "col", "colonne":
 		return Num(float64(at.C1))
@@ -309,6 +318,9 @@ func (c *Context) cell(kind string, at Area3) Value {
 		}
 		return Str("v")
 	case "filename", "nomfichier":
+		if at.Sheet < 0 {
+			return c.lose()
+		}
 		if b, ok := c.Book.(fileNames); ok {
 			return Str(b.FileName(at.Sheet))
 		}

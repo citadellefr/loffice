@@ -415,7 +415,7 @@ func (b *ChartBook) edit(t *ChartTable) (*ot.Tree, map[int]seriesCells, *ChartTa
 	}
 	rows := len(t.Series[0].Values)
 	tree := b.tree.Clone()
-	calc := NewCalc(tree, formula.Options{})
+	calc := b.doc.NewCalc(tree, formula.Options{})
 	if err := applied(tree, calc, b.changes(t, b.table, lines, false)); err != nil {
 		return nil, nil, nil, err
 	}

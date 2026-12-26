@@ -63,6 +63,7 @@ const (
 	relStyles         = relBase + "styles"
 	relTheme          = relBase + "theme"
 	relCalcChain      = relBase + "calcChain"
+	relExternalLink   = relBase + "externalLink"
 
 	typeWorksheet     = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"
 	typeSharedStrings = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
@@ -138,6 +139,9 @@ type Document struct {
 	persons     []person
 	personsName string
 	personsDoc  *xmldom.Document
+	// external are the other workbooks the formulas read, as [1] counts
+	// them.
+	external []*externalBook
 }
 
 type sheetPart struct {
@@ -302,6 +306,7 @@ func (r *reader) workbook() error {
 	if !slices.ContainsFunc(ids, func(id string) bool { return id != "" }) {
 		return ErrNoSheet
 	}
+	d.readExternal(book.Root)
 
 	if views := elements(book.Root.Child(mainNS, "bookViews"), "workbookView"); len(views) > 0 {
 		if active := atoi(views[0].Get("activeTab")); active < len(ids) && ids[active] != "" {
