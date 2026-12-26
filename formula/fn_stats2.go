@@ -165,9 +165,9 @@ func init() {
 }
 
 // numbersFn is a function of numbers only, each an error when it is not
-// one.
+// one, with a result for each value of an array among them.
 func numbersFn(min, max int, f func(a []float64) Value) *function {
-	return fn(min, max, func(c *Context, v []Value) Value {
+	return byValue(min, max, func(c *Context, v []Value) Value {
 		a := make([]float64, len(v))
 		for i, x := range v {
 			n, err := c.number(x)
@@ -181,9 +181,10 @@ func numbersFn(min, max int, f func(a []float64) Value) *function {
 }
 
 // dist is a distribution function whose last argument says whether it
-// gives the cumulative distribution or the density.
+// gives the cumulative distribution or the density. It has a result for
+// each value of an array among its arguments.
 func dist(min, max int, f func(a []float64, cumulative bool) Value) *function {
-	return fn(min, max, func(c *Context, v []Value) Value {
+	return byValue(min, max, func(c *Context, v []Value) Value {
 		a := make([]float64, len(v)-1)
 		for i := range a {
 			n, err := c.number(v[i])
@@ -345,36 +346,48 @@ func betaDist(modern bool) *function {
 	if modern {
 		min, max = 4, 6
 	}
-	return fn(min, max, func(c *Context, v []Value) Value {
-		cum := true
-		if modern {
-			var err *Value
-			if cum, err = c.boolean(v[3]); err != nil {
-				return *err
+	return &function{min: min, max: max, prepare: func(c *Context, args []Value) func(v []Value) Value {
+		// A bound left out keeps its default. A blank cell, which comes as a
+		// blank too once taken value by value, is 0.
+		var omitted [5]bool
+		for i := 3; i < 5; i++ {
+			j := i
+			if modern {
+				j++
 			}
-			v = append(v[:3:3], v[4:]...)
+			omitted[i] = j < len(args) && args[j].Type == TypeBlank
 		}
-		n := []float64{0, 0, 0, 0, 1}
-		for i, x := range v {
-			if i >= 3 && x.Type == TypeBlank {
-				continue
+		return func(v []Value) Value {
+			cum := true
+			if modern {
+				var err *Value
+				if cum, err = c.boolean(v[3]); err != nil {
+					return *err
+				}
+				v = append(v[:3:3], v[4:]...)
 			}
-			f, err := c.number(x)
-			if err != nil {
-				return *err
+			n := []float64{0, 0, 0, 0, 1}
+			for i, x := range v {
+				if omitted[i] {
+					continue
+				}
+				f, err := c.number(x)
+				if err != nil {
+					return *err
+				}
+				n[i] = f
 			}
-			n[i] = f
+			x, alpha, beta, lo, hi := n[0], n[1], n[2], n[3], n[4]
+			if alpha <= 0 || beta <= 0 || x < lo || x > hi || lo == hi {
+				return ErrNum
+			}
+			z := (x - lo) / (hi - lo)
+			if cum {
+				return Num(betaI(z, alpha, beta))
+			}
+			return Num(betaPDF(z, alpha, beta) / (hi - lo))
 		}
-		x, alpha, beta, lo, hi := n[0], n[1], n[2], n[3], n[4]
-		if alpha <= 0 || beta <= 0 || x < lo || x > hi || lo == hi {
-			return ErrNum
-		}
-		z := (x - lo) / (hi - lo)
-		if cum {
-			return Num(betaI(z, alpha, beta))
-		}
-		return Num(betaPDF(z, alpha, beta) / (hi - lo))
-	})
+	}}
 }
 
 func confidenceNorm(a []float64) Value {
@@ -458,54 +471,78 @@ func percentRank() *function {
 
 // studentTest is T.TEST: paired, equal variances or unequal variances.
 func studentTest() *function {
-	return fn(4, 4, func(c *Context, v []Value) Value {
-		var n [2]float64
-		for i := range n {
-			f, err := c.number(v[2+i])
-			if err != nil {
-				return *err
-			}
-			n[i] = math.Trunc(f)
+	return &function{min: 4, max: 4, prepare: func(c *Context, _ []Value) func(v []Value) Value {
+		// The series are read once and each kind of test is worked out once,
+		// whatever the number of results.
+		var a, b *Table
+		type statistic struct {
+			t, df float64
+			err   *Value
 		}
-		tails, kind := n[0], n[1]
-		a, b := c.array(v[0]), c.array(v[1])
-		if kind == 1 && len(a.Cells) != len(b.Cells) {
-			return ErrNA
-		}
-		if tails != 1 && tails != 2 || kind < 1 || kind > 3 {
-			return ErrNum
-		}
-		var xs, ys []float64
-		for i, x := range a.Cells {
-			if x.Type == TypeError {
-				return x
-			}
-			if kind == 1 {
-				if y := b.Cells[i]; y.Type == TypeError {
-					return y
-				} else if x.Type == TypeNumber && y.Type == TypeNumber {
-					xs, ys = append(xs, x.Num), append(ys, y.Num)
+		var kinds [4]*statistic
+		of := func(kind int) *statistic {
+			var xs, ys []float64
+			for i, x := range a.Cells {
+				if x.Type == TypeError {
+					return &statistic{err: &x}
 				}
-			} else if x.Type == TypeNumber {
-				xs = append(xs, x.Num)
-			}
-		}
-		if kind != 1 {
-			for _, y := range b.Cells {
-				if y.Type == TypeError {
-					return y
-				}
-				if y.Type == TypeNumber {
-					ys = append(ys, y.Num)
+				if kind == 1 {
+					if y := b.Cells[i]; y.Type == TypeError {
+						return &statistic{err: &y}
+					} else if x.Type == TypeNumber && y.Type == TypeNumber {
+						xs, ys = append(xs, x.Num), append(ys, y.Num)
+					}
+				} else if x.Type == TypeNumber {
+					xs = append(xs, x.Num)
 				}
 			}
+			if kind != 1 {
+				for _, y := range b.Cells {
+					if y.Type == TypeError {
+						return &statistic{err: &y}
+					}
+					if y.Type == TypeNumber {
+						ys = append(ys, y.Num)
+					}
+				}
+			}
+			t, df, ok := studentStatistic(xs, ys, kind)
+			if !ok {
+				err := ErrDiv0
+				return &statistic{err: &err}
+			}
+			return &statistic{t: t, df: df}
 		}
-		t, df, ok := studentStatistic(xs, ys, int(kind))
-		if !ok {
-			return ErrDiv0
+		return func(v []Value) Value {
+			var n [2]float64
+			for i := range n {
+				f, err := c.number(v[2+i])
+				if err != nil {
+					return *err
+				}
+				n[i] = math.Trunc(f)
+			}
+			tails, kind := n[0], n[1]
+			if a == nil {
+				a, b = c.array(v[0]), c.array(v[1])
+			}
+			if kind == 1 && len(a.Cells) != len(b.Cells) {
+				return ErrNA
+			}
+			if tails != 1 && tails != 2 || kind < 1 || kind > 3 {
+				return ErrNum
+			}
+			s := kinds[int(kind)]
+			if s == nil {
+				s = of(int(kind))
+				kinds[int(kind)] = s
+			}
+			if s.err != nil {
+				return *s.err
+			}
+			return Num(tails * tTail(math.Abs(s.t), s.df))
 		}
-		return Num(tails * tTail(math.Abs(t), df))
-	})
+	}}
 }
 
 // studentStatistic is the t of a test of two samples and its degrees of
