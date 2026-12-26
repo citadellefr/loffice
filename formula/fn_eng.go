@@ -31,25 +31,29 @@ func init() {
 		"DEC2BIN":   baseFunction(10, 2),
 		"DEC2OCT":   baseFunction(10, 8),
 		"DEC2HEX":   baseFunction(10, 16),
-		"ROMAN": fn(1, 2, func(c *Context, v []Value) Value {
-			n, err := c.number(v[0])
-			if err != nil {
-				return *err
-			}
-			form := 0.0
-			if len(v) > 1 {
-				if v[1].Type == TypeBool {
-					form = 4 * (1 - v[1].Num)
-				} else if form, err = c.number(v[1]); err != nil {
+		"ROMAN": {min: 1, max: 2, prepare: func(c *Context, all []Value) func(v []Value) Value {
+			// TRUE and FALSE are forms when written, 1 and 0 when read in a cell.
+			byRef := len(all) > 1 && all[1].Type == TypeRange
+			return func(v []Value) Value {
+				n, err := c.number(v[0])
+				if err != nil {
 					return *err
 				}
+				form := 0.0
+				if len(v) > 1 {
+					if v[1].Type == TypeBool && !byRef {
+						form = 4 * (1 - v[1].Num)
+					} else if form, err = c.number(v[1]); err != nil {
+						return *err
+					}
+				}
+				n, form = math.Trunc(n), math.Trunc(form)
+				if n < 0 || n > 3999 || form < 0 || form > 4 {
+					return ErrValue
+				}
+				return Str(roman(int(n), int(form)))
 			}
-			n, form = math.Trunc(n), math.Trunc(form)
-			if n < 0 || n > 3999 || form < 0 || form > 4 {
-				return ErrValue
-			}
-			return Str(roman(int(n), int(form)))
-		}),
+		}},
 		"ARABIC": text1Value(func(s string) Value {
 			n, ok := arabic(s)
 			if !ok {
@@ -57,7 +61,7 @@ func init() {
 			}
 			return Num(float64(n))
 		}),
-		"CONVERT": fn(3, 3, func(c *Context, v []Value) Value {
+		"CONVERT": byValue(3, 3, func(c *Context, v []Value) Value {
 			n, err := c.number(v[0])
 			if err != nil {
 				return *err
@@ -78,7 +82,7 @@ func init() {
 		}),
 		"DELTA":  math2(1, 0, func(a, b float64) Value { return Num(b2f(a == b)) }),
 		"GESTEP": math2(1, 0, func(a, b float64) Value { return Num(b2f(a >= b)) }),
-		"ERF": fn(1, 2, func(c *Context, v []Value) Value {
+		"ERF": byValue(1, 2, func(c *Context, v []Value) Value {
 			lower, err := c.number(v[0])
 			if err != nil {
 				return *err
@@ -123,7 +127,7 @@ func (c *Context) bitNumber(v Value) (uint64, *Value) {
 }
 
 func bitwise(f func(a, b uint64) uint64) *function {
-	return fn(2, 2, func(c *Context, v []Value) Value {
+	return byValue(2, 2, func(c *Context, v []Value) Value {
 		a, err := c.bitNumber(v[0])
 		if err != nil {
 			return *err
@@ -138,7 +142,7 @@ func bitwise(f func(a, b uint64) uint64) *function {
 
 // shift is BITLSHIFT for 1 and BITRSHIFT for -1.
 func shift(dir int) *function {
-	return fn(2, 2, func(c *Context, v []Value) Value {
+	return byValue(2, 2, func(c *Context, v []Value) Value {
 		a, err := c.bitNumber(v[0])
 		if err != nil {
 			return *err
@@ -168,7 +172,7 @@ func shift(dir int) *function {
 // baseFunction is the conversion of a number written in a base to another,
 // with the places of the result for the bases written in digits.
 func baseFunction(from, to int) *function {
-	return fn(1, 2, func(c *Context, v []Value) Value {
+	return byValue(1, 2, func(c *Context, v []Value) Value {
 		var n int64
 		if from == 10 {
 			x, err := c.number(v[0])

@@ -146,20 +146,22 @@ func init() {
 		"RAND": {max: 0, volatile: true, call: func(c *Context, _ []Expr) Value {
 			return Num(c.Rand())
 		}},
-		"RANDBETWEEN": {min: 2, max: 2, volatile: true, call: func(c *Context, args []Expr) Value {
-			lo, err := c.number(c.Eval(args[0]))
-			if err != nil {
-				return *err
+		"RANDBETWEEN": {min: 2, max: 2, volatile: true, prepare: func(c *Context, _ []Value) func(v []Value) Value {
+			return func(v []Value) Value {
+				lo, err := c.number(v[0])
+				if err != nil {
+					return *err
+				}
+				hi, err := c.number(v[1])
+				if err != nil {
+					return *err
+				}
+				lo, hi = math.Ceil(lo), math.Floor(hi)
+				if lo > hi {
+					return ErrNum
+				}
+				return Num(lo + math.Floor(c.Rand()*(hi-lo+1)))
 			}
-			hi, err := c.number(c.Eval(args[1]))
-			if err != nil {
-				return *err
-			}
-			lo, hi = math.Ceil(lo), math.Floor(hi)
-			if lo > hi {
-				return ErrNum
-			}
-			return Num(lo + math.Floor(c.Rand()*(hi-lo+1)))
 		}},
 		"FACT": math1(func(n float64) Value {
 			if n < 0 {
@@ -477,34 +479,38 @@ func roundTo(f func(float64) float64, mode bool) *function {
 	if mode {
 		max = 3
 	}
-	return fn(1, max, func(c *Context, v []Value) Value {
-		n, err := c.number(v[0])
-		if err != nil {
-			return *err
-		}
-		s := 1.0
-		if len(v) > 1 && v[1].Type != TypeBlank {
-			if s, err = c.number(v[1]); err != nil {
-				return *err
-			}
-		}
-		s = math.Abs(s)
-		if s == 0 {
-			return Num(0)
-		}
-		away := false
-		if len(v) > 2 {
-			m, err := c.number(v[2])
+	return &function{min: 1, max: max, prepare: func(c *Context, all []Value) func(v []Value) Value {
+		// A blank cell given as the significance is 0, one left out is 1.
+		omitted := len(all) < 2 || all[1].Type == TypeBlank
+		return func(v []Value) Value {
+			n, err := c.number(v[0])
 			if err != nil {
 				return *err
 			}
-			away = m != 0 && n < 0
+			s := 1.0
+			if !omitted {
+				if s, err = c.number(v[1]); err != nil {
+					return *err
+				}
+			}
+			s = math.Abs(s)
+			if s == 0 {
+				return Num(0)
+			}
+			away := false
+			if len(v) > 2 {
+				m, err := c.number(v[2])
+				if err != nil {
+					return *err
+				}
+				away = m != 0 && n < 0
+			}
+			if away {
+				return Num(-multiple(-n, s, f))
+			}
+			return Num(multiple(n, s, f))
 		}
-		if away {
-			return Num(-multiple(-n, s, f))
-		}
-		return Num(multiple(n, s, f))
-	})
+	}}
 }
 
 func combin(n, k float64) float64 {
