@@ -183,6 +183,9 @@ func init() {
 				HasFormula(sheet, row, col int) bool
 			})
 			a := v.Refs[0]
+			if a.Sheet < 0 {
+				return c.lose()
+			}
 			return Boolean(ok && f.HasFormula(a.Sheet, a.R1, a.C1))
 		}},
 		"NA": fn(0, 0, func(*Context, []Value) Value { return ErrNA }),

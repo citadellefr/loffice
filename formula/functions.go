@@ -203,25 +203,31 @@ func (c *Context) eachOf(v Value, f func(v Value, direct bool) bool) bool {
 // read as numbers. The first error stops it, and is returned.
 func (c *Context) numbers(args []Expr, f func(n float64)) *Value {
 	var err *Value
-	c.each(args, func(v Value, direct bool) bool {
+	c.each(args, c.taking(f, &err))
+	return err
+}
+
+// taking is what numbers does with each value: f is called with the
+// number it gives, and err set to the error which stops it.
+func (c *Context) taking(f func(n float64), err **Value) func(v Value, direct bool) bool {
+	return func(v Value, direct bool) bool {
 		switch {
 		case v.Type == TypeError:
 			found := v
-			err = &found
+			*err = &found
 			return false
 		case v.Type == TypeNumber:
 			f(v.Num)
 		case direct:
 			n, e := c.number(v)
 			if e != nil {
-				err = e
+				*err = e
 				return false
 			}
 			f(n)
 		}
 		return true
-	})
-	return err
+	}
 }
 
 // numberList is the numbers the arguments hold, as numbers takes them.

@@ -4,67 +4,76 @@ import "math"
 
 func init() {
 	add(map[string]*function{
-		"XNPV": fn(3, 3, func(c *Context, v []Value) Value {
-			rate, err := c.number(v[0])
-			if err != nil {
-				return *err
-			}
-			flows, days, e := c.dated(v[1], v[2])
-			if e != nil {
-				return *e
-			}
-			if rate <= -1 {
-				return ErrNum
-			}
-			sum := 0.0
-			for i, f := range flows {
-				sum += f / math.Pow(1+rate, days[i]/365)
-			}
-			return Num(sum)
-		}),
-		"XIRR": fn(2, 3, func(c *Context, v []Value) Value {
-			flows, days, e := c.dated(v[0], v[1])
-			if e != nil {
-				return *e
-			}
-			guess := 0.1
-			if len(v) > 2 && v[2].Type != TypeBlank {
-				var err *Value
-				if guess, err = c.number(v[2]); err != nil {
+		// The series of these are read once, for all the results.
+		"XNPV": {min: 3, max: 3, prepare: func(c *Context, v []Value) func(v []Value) Value {
+			flows, days, bad := c.dated(v[1], v[2])
+			return func(v []Value) Value {
+				rate, err := c.number(v[0])
+				if err != nil {
 					return *err
 				}
-			}
-			if guess <= -1 || !mixed(flows) {
-				return ErrNum
-			}
-			return xirr(flows, days, guess)
-		}),
-		"MIRR": fn(3, 3, func(c *Context, v []Value) Value {
-			flows, e := c.series(v[0])
-			if e != nil {
-				return *e
-			}
-			finance, err := c.number(v[1])
-			if err != nil {
-				return *err
-			}
-			reinvest, err := c.number(v[2])
-			if err != nil {
-				return *err
-			}
-			if !mixed(flows) {
-				return ErrDiv0
-			}
-			var in, out float64
-			for i, f := range flows {
-				if f > 0 {
-					in += f * math.Pow(1+reinvest, float64(len(flows)-1-i))
-				} else {
-					out += f / math.Pow(1+finance, float64(i))
+				if bad != nil {
+					return *bad
 				}
+				if rate <= -1 {
+					return ErrNum
+				}
+				sum := 0.0
+				for i, f := range flows {
+					sum += f / math.Pow(1+rate, days[i]/365)
+				}
+				return Num(sum)
 			}
-			return Num(math.Pow(-in/out, 1/float64(len(flows)-1)) - 1)
-		}),
+		}},
+		"XIRR": {min: 2, max: 3, prepare: func(c *Context, v []Value) func(v []Value) Value {
+			flows, days, bad := c.dated(v[0], v[1])
+			signs := mixed(flows)
+			return func(v []Value) Value {
+				if bad != nil {
+					return *bad
+				}
+				guess := 0.1
+				if len(v) > 2 && v[2].Type != TypeBlank {
+					var err *Value
+					if guess, err = c.number(v[2]); err != nil {
+						return *err
+					}
+				}
+				if guess <= -1 || !signs {
+					return ErrNum
+				}
+				return xirr(flows, days, guess)
+			}
+		}},
+		"MIRR": {min: 3, max: 3, prepare: func(c *Context, v []Value) func(v []Value) Value {
+			flows, bad := c.series(v[0])
+			signs := mixed(flows)
+			return func(v []Value) Value {
+				if bad != nil {
+					return *bad
+				}
+				finance, err := c.number(v[1])
+				if err != nil {
+					return *err
+				}
+				reinvest, err := c.number(v[2])
+				if err != nil {
+					return *err
+				}
+				if !signs {
+					return ErrDiv0
+				}
+				var in, out float64
+				for i, f := range flows {
+					if f > 0 {
+						in += f * math.Pow(1+reinvest, float64(len(flows)-1-i))
+					} else {
+						out += f / math.Pow(1+finance, float64(i))
+					}
+				}
+				return Num(math.Pow(-in/out, 1/float64(len(flows)-1)) - 1)
+			}
+		}},
 		"DB": numbers(4, 5, func(n []float64) Value {
 			cost, salvage, life, per := n[0], n[1], math.Trunc(n[2]), math.Trunc(n[3])
 			month := 12.0
@@ -125,20 +134,22 @@ func init() {
 			}
 			return Num(r)
 		}),
-		"FVSCHEDULE": fn(2, 2, func(c *Context, v []Value) Value {
-			principal, err := c.number(v[0])
-			if err != nil {
-				return *err
+		"FVSCHEDULE": {min: 2, max: 2, prepare: func(c *Context, v []Value) func(v []Value) Value {
+			rates, bad := c.series(v[1])
+			return func(v []Value) Value {
+				principal, err := c.number(v[0])
+				if err != nil {
+					return *err
+				}
+				if bad != nil {
+					return *bad
+				}
+				for _, r := range rates {
+					principal *= 1 + r
+				}
+				return Num(principal)
 			}
-			rates, e := c.series(v[1])
-			if e != nil {
-				return *e
-			}
-			for _, r := range rates {
-				principal *= 1 + r
-			}
-			return Num(principal)
-		}),
+		}},
 		"DOLLARDE": numbers(2, 2, func(n []float64) Value {
 			return dollar(n, func(whole, part, fraction, digits float64) float64 {
 				return whole + part*digits/fraction
@@ -152,9 +163,10 @@ func init() {
 	})
 }
 
-// numbersIn is a function of numbers, each argument converted first.
+// numbersIn is a function of numbers, each argument converted first, giving
+// one result for each value of them.
 func numbersIn(min, max int, f func(c *Context, n []float64) Value) *function {
-	return fn(min, max, func(c *Context, v []Value) Value {
+	return byValue(min, max, func(c *Context, v []Value) Value {
 		n := make([]float64, len(v))
 		for i, x := range v {
 			var err *Value

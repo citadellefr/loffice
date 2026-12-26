@@ -70,10 +70,21 @@ var classes = map[string]string{
 	// So is AGGREGATE(15,6,A1:A3/(B1:B3=1),1).
 	"SUBTOTAL": "vr", "AGGREGATE": "vva",
 
-	"NPV": "vr", "XNPV": "vr", "IRR": "av", "MIRR": "av", "XIRR": "rrv",
-	"FVSCHEDULE": "vr", "SERIESSUM": "vvvr",
+	"NPV": "vr", "XNPV": "tr", "IRR": "av", "MIRR": "av", "XIRR": "rrv",
+	"FVSCHEDULE": "tr", "SERIESSUM": "tttr",
+	// The other functions of the Analysis ToolPak refuse a range too, but PMT,
+	// which is older, and CUMIPMT and XIRR, which were found to take one:
+	// https://exceljet.net/articles/why-some-excel-functions-wont-spill
+	"EFFECT": "t", "NOMINAL": "t", "DOLLARDE": "t", "DOLLARFR": "t", "CUMPRINC": "t",
+	"ACCRINT": "t", "ACCRINTM": "t", "DISC": "t", "INTRATE": "t", "RECEIVED": "t",
+	"COUPDAYBS": "t", "COUPDAYS": "t", "COUPDAYSNC": "t", "COUPNCD": "t", "COUPNUM": "t", "COUPPCD": "t",
+	"DURATION": "t", "MDURATION": "t", "PRICE": "t", "PRICEDISC": "t", "YIELD": "t", "YIELDDISC": "t",
+	"TBILLEQ": "t", "TBILLPRICE": "t", "TBILLYIELD": "t",
 	"NETWORKDAYS": "ttr", "NETWORKDAYS.INTL": "tttr", "WORKDAY": "ttr", "WORKDAY.INTL": "tttr",
 	"EDATE": "t", "EOMONTH": "t", "WEEKNUM": "t", "YEARFRAC": "t",
+	"BIN2DEC": "t", "BIN2HEX": "t", "BIN2OCT": "t", "DEC2BIN": "t", "DEC2HEX": "t", "DEC2OCT": "t",
+	"HEX2BIN": "t", "HEX2DEC": "t", "HEX2OCT": "t", "OCT2BIN": "t", "OCT2DEC": "t", "OCT2HEX": "t",
+	"CONVERT": "t", "ERF": "t", "RANDBETWEEN": "t",
 
 	"ROW": "r", "COLUMN": "r", "ROWS": "r", "COLUMNS": "r", "AREAS": "r", "SHEET": "r", "SHEETS": "r",
 	"FORMULATEXT": "r", "ISFORMULA": "r", "ISREF": "r", "CELL": "vr", "N": "r", "T": "r",
@@ -306,6 +317,9 @@ func (r *reading) call(x callExpr, forced bool) (Expr, kind) {
 
 // name is the kind of a defined name, of one LET gives or of a table.
 func (r *reading) name(x nameExpr) kind {
+	if x.book != "" {
+		return one
+	}
 	if r.e == nil {
 		return area
 	}

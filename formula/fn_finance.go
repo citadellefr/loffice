@@ -62,51 +62,53 @@ func init() {
 			}
 			return Num(p)
 		}),
-		"NPV": {min: 2, max: 255, call: func(c *Context, args []Expr) Value {
-			rate, err := c.number(c.Eval(args[0]))
-			if err != nil {
-				return *err
-			}
-			sum, i := 0.0, 1.0
-			if err := c.numbers(args[1:], func(x float64) {
-				sum += x / math.Pow(1+rate, i)
-				i++
-			}); err != nil {
-				return *err
-			}
-			return Num(sum)
-		}},
-		"IRR": fn(1, 2, func(c *Context, v []Value) Value {
+		// The series of these are read once, for all the results.
+		"NPV": {min: 2, max: 255, prepare: func(c *Context, v []Value) func(v []Value) Value {
 			var flows []float64
-			var err *Value
-			c.eachOf(v[0], func(x Value, _ bool) bool {
-				switch x.Type {
-				case TypeError:
-					found := x
-					err = &found
-					return false
-				case TypeNumber:
-					flows = append(flows, x.Num)
+			var bad *Value
+			take := c.taking(func(x float64) { flows = append(flows, x) }, &bad)
+			for _, a := range v[1:] {
+				if !c.eachOf(a, take) {
+					break
 				}
-				return true
-			})
-			if err != nil {
-				return *err
 			}
-			guess := 0.1
-			if len(v) > 1 && v[1].Type != TypeBlank {
-				if guess, err = c.number(v[1]); err != nil {
+			return func(v []Value) Value {
+				rate, err := c.number(v[0])
+				if err != nil {
 					return *err
 				}
-			}
-			return newton(func(r float64) float64 {
-				s := 0.0
-				for i, f := range flows {
-					s += f / math.Pow(1+r, float64(i))
+				if bad != nil {
+					return *bad
 				}
-				return s
-			}, guess)
-		}),
+				sum := 0.0
+				for i, x := range flows {
+					sum += x / math.Pow(1+rate, float64(i+1))
+				}
+				return Num(sum)
+			}
+		}},
+		"IRR": {min: 1, max: 2, prepare: func(c *Context, v []Value) func(v []Value) Value {
+			flows, bad := c.series(v[0])
+			return func(v []Value) Value {
+				if bad != nil {
+					return *bad
+				}
+				guess := 0.1
+				if len(v) > 1 && v[1].Type != TypeBlank {
+					var err *Value
+					if guess, err = c.number(v[1]); err != nil {
+						return *err
+					}
+				}
+				return newton(func(r float64) float64 {
+					s := 0.0
+					for i, f := range flows {
+						s += f / math.Pow(1+r, float64(i))
+					}
+					return s
+				}, guess)
+			}
+		}},
 		"SLN": numbers(3, 3, func(n []float64) Value {
 			if n[2] == 0 {
 				return ErrDiv0

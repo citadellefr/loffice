@@ -27,6 +27,9 @@ func init() {
 			}
 			v := c.Eval(args[0])
 			if v.Type == TypeRange {
+				if v.Refs[0].Sheet < 0 {
+					return c.lose()
+				}
 				return Num(float64(v.Refs[0].Sheet + 1))
 			}
 			name, err := c.text(v)
@@ -70,6 +73,9 @@ func init() {
 				return ErrNA
 			}
 			a := v.Refs[0]
+			if a.Sheet < 0 {
+				return c.lose()
+			}
 			text, ok := b.FormulaText(a.Sheet, a.R1, a.C1)
 			if !ok {
 				return ErrNA
@@ -175,25 +181,27 @@ func init() {
 		"SUMX2MY2": sumOfPairs(func(x, y float64) float64 { return x*x - y*y }),
 		"SUMX2PY2": sumOfPairs(func(x, y float64) float64 { return x*x + y*y }),
 		"SUMXMY2":  sumOfPairs(func(x, y float64) float64 { return (x - y) * (x - y) }),
-		"SERIESSUM": fn(4, 4, func(c *Context, v []Value) Value {
-			var n [3]float64
-			for i := range n {
-				x, err := c.number(v[i])
-				if err != nil {
-					return *err
+		"SERIESSUM": {min: 4, max: 4, prepare: func(c *Context, v []Value) func(v []Value) Value {
+			coeffs, bad := c.numbersIn(v[3])
+			return func(v []Value) Value {
+				var n [3]float64
+				for i := range n {
+					x, err := c.number(v[i])
+					if err != nil {
+						return *err
+					}
+					n[i] = x
 				}
-				n[i] = x
+				if bad != nil {
+					return *bad
+				}
+				sum := 0.0
+				for i, a := range coeffs {
+					sum += a * math.Pow(n[0], n[1]+float64(i)*n[2])
+				}
+				return finite(sum)
 			}
-			coeffs, err := c.numbersIn(v[3])
-			if err != nil {
-				return *err
-			}
-			sum := 0.0
-			for i, a := range coeffs {
-				sum += a * math.Pow(n[0], n[1]+float64(i)*n[2])
-			}
-			return finite(sum)
-		}),
+		}},
 		"MULTINOMIAL": {min: 1, max: 255, call: func(c *Context, args []Expr) Value {
 			var total, log float64
 			bad := false
@@ -293,6 +301,9 @@ func cellReadsValue(kind string) bool {
 func (c *Context) cell(kind string, at Area3) Value {
 	switch kind {
 	case "address", "adresse":
+		if at.Sheet < 0 {
+			return c.lose()
+		}
 		return Str(colName(at.C1, true) + rowName(at.R1, true))
 	case "col", "colonne":
 		return Num(float64(at.C1))
@@ -309,6 +320,9 @@ func (c *Context) cell(kind string, at Area3) Value {
 		}
 		return Str("v")
 	case "filename", "nomfichier":
+		if at.Sheet < 0 {
+			return c.lose()
+		}
 		if b, ok := c.Book.(fileNames); ok {
 			return Str(b.FileName(at.Sheet))
 		}

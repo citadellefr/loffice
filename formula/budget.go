@@ -7,6 +7,9 @@ import "unsafe"
 type budget struct {
 	// running is set while Eval calculates, over once a limit is passed.
 	running, over bool
+	// lost is set once the formula reads another workbook whose values are
+	// not known.
+	lost bool
 	// held counts the cells of the arrays in use, texts what the texts
 	// written into arrays take, in cells too, and made all that was ever
 	// made.
