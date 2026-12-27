@@ -1063,11 +1063,11 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
           _input?.setEditingState(currentTextEditingValue);
           continue;
         case TextEditingDeltaInsertion(:final insertionOffset, :final textInserted):
-          _replace(node, insertionOffset, insertionOffset, textInserted, continues: _composition.continues(node.id, insertionOffset, insertionOffset, delta.composing));
+          _replace(node, insertionOffset, insertionOffset, textInserted, continues: _composition.continues(node.id, insertionOffset, insertionOffset, textInserted, delta.composing));
         case TextEditingDeltaDeletion(:final deletedRange):
-          _replace(node, deletedRange.start, deletedRange.end, '', continues: _composition.continues(node.id, deletedRange.start, deletedRange.end, delta.composing));
+          _replace(node, deletedRange.start, deletedRange.end, '', continues: _composition.continues(node.id, deletedRange.start, deletedRange.end, '', delta.composing));
         case TextEditingDeltaReplacement(:final replacedRange, :final replacementText):
-          _replace(node, replacedRange.start, replacedRange.end, replacementText, continues: _composition.continues(node.id, replacedRange.start, replacedRange.end, delta.composing));
+          _replace(node, replacedRange.start, replacedRange.end, replacementText, continues: _composition.continues(node.id, replacedRange.start, replacedRange.end, replacementText, delta.composing));
         case TextEditingDeltaNonTextUpdate():
       }
       final selection = delta.selection;
@@ -1100,8 +1100,9 @@ class SlideCanvasState extends State<SlideCanvas> implements DeltaTextInputClien
       while (suffix < old.length - prefix && suffix < now.length - prefix && old.codeUnitAt(old.length - 1 - suffix) == now.codeUnitAt(now.length - 1 - suffix)) {
         suffix++;
       }
-      final continues = _composition.continues(node.id, prefix, old.length - suffix, value.composing);
-      _replace(node, prefix, old.length - suffix, now.substring(prefix, now.length - suffix), continues: continues);
+      final put = now.substring(prefix, now.length - suffix);
+      final continues = _composition.continues(node.id, prefix, old.length - suffix, put, value.composing);
+      _replace(node, prefix, old.length - suffix, put, continues: continues);
     }
     final last = (_editingNode?.text?.length ?? 1) - 1;
     if (value.selection.isValid) {
