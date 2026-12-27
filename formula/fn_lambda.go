@@ -65,7 +65,9 @@ func (c *Context) call(l *lambda, values []Value, omitted []bool) Value {
 		return ErrNum
 	}
 	c.made += callCells
-	c.hold(0)
+	if !c.hold(0) {
+		return ErrNum
+	}
 	vars := l.vars
 	for i, p := range l.params {
 		vars = &variable{name: p, value: values[i], omitted: omitted != nil && omitted[i], next: vars}

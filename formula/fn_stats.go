@@ -74,7 +74,7 @@ func init() {
 			}
 			a := v[0].Refs[0]
 			total := (a.R2 - a.R1 + 1) * (a.C2 - a.C1 + 1)
-			c.Book.Cells(a, func(_, _ int, x Value) bool {
+			c.readCells(a, c.reread(), func(_, _ int, x Value) bool {
 				if !(x.Type == TypeText && x.Str == "") {
 					total--
 				}
