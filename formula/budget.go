@@ -29,8 +29,8 @@ const maxHeld = 1 << 23
 // the time of callCells: a few seconds of calculation. Just under it, 60
 // sums of a million cells take 6 s and 145 MB at most, on a busy machine.
 // A term of a series computed again (see spend) counts as a cell made, 45
-// to 90 ns: NPV and its kind stop after 3 to 6 s over 100000 flows, where
-// 100000 rates would take 11 minutes, and as many IRR estimates hours.
+// to 110 ns: NPV and its kind stop after 3 to 8 s, where 100000 rates over
+// 100000 flows would take 11 minutes, and as many IRR estimates hours.
 const (
 	maxMade   = 1 << 26
 	callCells = 32
