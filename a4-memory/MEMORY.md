@@ -49,7 +49,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m269** (à_revérifier) loffice/formula : l'aide de test eval() (formula/eval_test.go) applique c.scalar au résultat et réduit un tableau à une cellule ; pour vérifier un résultat de plage, appeler c.Eval ou passer par ARRAYTOTEXT. — _ag2, t78_
 
 ### formula/fn_date.go
-- **m355** Go : time.Time.Sub sature à 292 ans ; un numéro de série de date se calcule sur les secondes Unix (daysFrom dans formula/fn_date.go), sinon toute date après 2192 est fausse et les boucles sur des coupons ne finissent pas. — _ag1, t106_
+- **m355** (à_revérifier) Go : time.Time.Sub sature à 292 ans ; un numéro de série de date se calcule sur les secondes Unix (daysFrom dans formula/fn_date.go), sinon toute date après 2192 est fausse et les boucles sur des coupons ne finissent pas. — _ag1, t106_
 
 ### formula/fn_lambda.go
 - **m338** (à_revérifier) (dormante : jamais utile, 0/8) loffice/formula : sans le correctif de t106 (commit 0d34759), le budget compte chaque appel d'un LAMBDA mais pas la relecture d'une plage à chaque appel : MAP(SEQUENCE(1000),LAMBDA(r,SUM(A1:A10000))) prend 12 s. Si formula/budget.go n'a pas c.readCells, le défaut est toujours là (au 27/12/2026, le correctif était sur a4/loffice/ag1, pas encore sur main). — _ag3, t102_
