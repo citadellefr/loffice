@@ -60,6 +60,9 @@ func TestOrdinaryFormulas(t *testing.T) {
 		{"H9", "SUM(MMULT(TRANSPOSE(A1:A5),B1:B5+0))", "550"},
 		{"H9", "INDEX(A1:A5*B1:B5,4)", "160"},
 		{"H9", "AGGREGATE(15,6,B1:B5/(A1:A5>2),1)", "30"},
+		{"H3", "AGGREGATE(14,6,B1:B5,A1:A5)", "30"}, // its k is a single value
+		{"H3", "AGGREGATE(9,6,B1:B5,A1:A5)", "165"},
+		{"H9", "SUMPRODUCT(SUBTOTAL(9,OFFSET(A1,ROW(A1:A5)-ROW(A1),0))*B1:B5)", "550"},
 		{"H9", "SUM(ROW(A2:A5))", "2"},
 		{"H9", "SUM({1,2,3}+1)", "9"}, // only a range is crossed
 

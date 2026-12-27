@@ -43,7 +43,7 @@ func init() {
 			}
 			return textResult(b.String())
 		}},
-		"TEXTJOIN": {min: 3, max: 252, call: func(c *Context, args []Expr) Value {
+		"TEXTJOIN": withOptions("TEXTJOIN", &function{min: 3, max: 252, call: func(c *Context, args []Expr) Value {
 			sep, err := c.text(c.Eval(args[0]))
 			if err != nil {
 				return *err
@@ -68,7 +68,7 @@ func init() {
 				return *err
 			}
 			return textResult(strings.Join(parts, sep))
-		}},
+		}}, 1),
 		"LEFT":  cut(func(u []uint16, n int) []uint16 { return u[:min(n, len(u))] }),
 		"RIGHT": cut(func(u []uint16, n int) []uint16 { return u[len(u)-min(n, len(u)):] }),
 		"MID": byValue(3, 3, func(c *Context, v []Value) Value {

@@ -9,8 +9,8 @@ import (
 
 func init() {
 	add(map[string]*function{
-		"VLOOKUP": fn(3, 4, func(c *Context, v []Value) Value { return c.tableLookup(v, false) }),
-		"HLOOKUP": fn(3, 4, func(c *Context, v []Value) Value { return c.tableLookup(v, true) }),
+		"VLOOKUP": withOptions("VLOOKUP", fn(3, 4, func(c *Context, v []Value) Value { return c.tableLookup(v, false) }), 3),
+		"HLOOKUP": withOptions("HLOOKUP", fn(3, 4, func(c *Context, v []Value) Value { return c.tableLookup(v, true) }), 3),
 		"LOOKUP": fn(2, 3, func(c *Context, v []Value) Value {
 			x := v[0]
 			many := several(x)
@@ -45,7 +45,7 @@ func init() {
 			}
 			return c.mapValues(x, func(x Value) Value { return filled(find(x)) })
 		}),
-		"MATCH": fn(2, 3, func(c *Context, v []Value) Value {
+		"MATCH": withOptions("MATCH", fn(2, 3, func(c *Context, v []Value) Value {
 			x := v[0]
 			many := several(x)
 			if !many {
@@ -90,8 +90,8 @@ func init() {
 				return find(x)
 			}
 			return c.mapValues(x, find)
-		}),
-		"XMATCH": fn(2, 4, func(c *Context, v []Value) Value {
+		}), 2),
+		"XMATCH": withOptions("XMATCH", fn(2, 4, func(c *Context, v []Value) Value {
 			t := c.array(v[1])
 			if t.Rows > 1 && t.Cols > 1 {
 				return ErrValue
@@ -110,8 +110,8 @@ func init() {
 				}
 				return Num(float64(i + 1))
 			})
-		}),
-		"XLOOKUP": {min: 3, max: 6, call: func(c *Context, args []Expr) Value {
+		}), 2, 3),
+		"XLOOKUP": withOptions("XLOOKUP", &function{min: 3, max: 6, call: func(c *Context, args []Expr) Value {
 			v := make([]Value, len(args))
 			for i, a := range args {
 				if i != 3 {
@@ -163,7 +163,7 @@ func init() {
 				return c.xlookupEach(lookup, c.array(v[2]), byRow, find)
 			}
 			return find(c.scalar(v[0]))
-		}},
+		}}, 4, 5),
 		"INDEX": {min: 2, max: 4, call: indexCall},
 		"ROW": {max: 1, call: func(c *Context, args []Expr) Value {
 			if len(args) == 0 {
@@ -178,12 +178,18 @@ func init() {
 			return c.places(c.Eval(args[0]), true)
 		}},
 		"ROWS": fn(1, 1, func(c *Context, v []Value) Value {
+			if isRefs(v[0]) {
+				return ErrValue
+			}
 			if v[0].Type == TypeRange {
 				return Num(float64(v[0].Refs[0].R2 - v[0].Refs[0].R1 + 1))
 			}
 			return Num(float64(c.array(v[0]).Rows))
 		}),
 		"COLUMNS": fn(1, 1, func(c *Context, v []Value) Value {
+			if isRefs(v[0]) {
+				return ErrValue
+			}
 			if v[0].Type == TypeRange {
 				return Num(float64(v[0].Refs[0].C2 - v[0].Refs[0].C1 + 1))
 			}
@@ -195,67 +201,27 @@ func init() {
 				return ErrValue
 			}
 			a := v.Refs[0]
-			var n [4]float64
-			n[2], n[3] = float64(a.R2-a.R1+1), float64(a.C2-a.C1+1)
+			var at []int // the arguments given
+			var vs []Value
 			for i := 1; i < len(args); i++ {
-				if _, missing := args[i].(missingExpr); missing {
-					continue
+				if _, missing := args[i].(missingExpr); !missing {
+					at, vs = append(at, i-1), append(vs, c.Eval(args[i]))
 				}
-				x, err := c.number(c.Eval(args[i]))
-				if err != nil {
-					return *err
+			}
+			return c.refsOf(vs, func(vs []Value) Value {
+				n := [4]float64{2: float64(a.R2 - a.R1 + 1), 3: float64(a.C2 - a.C1 + 1)}
+				for k, i := range at {
+					x, err := c.number(vs[k])
+					if err != nil {
+						return *err
+					}
+					n[i] = math.Trunc(x)
 				}
-				n[i-1] = math.Trunc(x)
-			}
-			if n[2] == 0 || n[3] == 0 {
-				return ErrRef
-			}
-			r1, c1 := a.R1+int(n[0]), a.C1+int(n[1])
-			r2, c2 := r1+int(n[2])-1, c1+int(n[3])-1
-			if n[2] < 0 {
-				r1, r2 = r1+int(n[2])+1, r1
-			}
-			if n[3] < 0 {
-				c1, c2 = c1+int(n[3])+1, c1
-			}
-			if r1 < 1 || c1 < 1 || r2 > MaxRows || c2 > MaxCols {
-				return ErrRef
-			}
-			return Value{Type: TypeRange, Refs: []Area3{{a.Sheet, Area{R1: r1, C1: c1, R2: r2, C2: c2}}}}
+				return offset(a, n)
+			})
 		}},
 		"INDIRECT": {min: 1, max: 2, volatile: true, call: func(c *Context, args []Expr) Value {
-			s, err := c.text(c.Eval(args[0]))
-			if err != nil {
-				return *err
-			}
-			if len(args) > 1 {
-				a1, err := c.boolean(c.Eval(args[1]))
-				if err != nil {
-					return *err
-				}
-				if !a1 {
-					return c.indirectL1C1(strings.TrimSpace(s))
-				}
-			}
-			tokens, e := Tokens(strings.TrimSpace(s))
-			if e != nil || len(tokens) != 1 {
-				return ErrRef
-			}
-			switch tokens[0].Kind {
-			case Reference:
-				if tokens[0].Ref.Book != "" {
-					// That workbook is not open.
-					return ErrRef
-				}
-				return c.ref(tokens[0].Ref)
-			case Name:
-				x := c.name(nameExpr{name: tokens[0].Text})
-				if x.Type != TypeRange {
-					return ErrRef
-				}
-				return x
-			}
-			return ErrRef
+			return c.refsOf(c.evalAll(args), c.indirect)
 		}},
 		"ADDRESS": {min: 2, max: 5, prepare: address},
 		"TRANSPOSE": fn(1, 1, func(c *Context, v []Value) Value {
@@ -269,6 +235,82 @@ func init() {
 			return Value{Type: TypeArray, Arr: out}
 		}),
 	})
+}
+
+// refsOf is the reference f gives for the arguments of OFFSET or INDIRECT,
+// or a TypeRefs of those it gives for each value of arrays, combined as zip
+// does. An array of a single value counts as that value.
+func (c *Context) refsOf(vs []Value, f func(vs []Value) Value) Value {
+	if !slices.ContainsFunc(vs, several) {
+		return f(vs)
+	}
+	v := c.combinePast(vs, func(vs []Value, past bool) Value {
+		if past {
+			return ErrNA
+		}
+		return f(vs)
+	})
+	if v.Type == TypeArray {
+		v.Type = TypeRefs
+	}
+	return v
+}
+
+// offset is the area a moved by n[0] rows and n[1] columns, made n[2] rows
+// high and n[3] columns wide.
+func offset(a Area3, n [4]float64) Value {
+	if n[2] == 0 || n[3] == 0 {
+		return ErrRef
+	}
+	r1, c1 := a.R1+int(n[0]), a.C1+int(n[1])
+	r2, c2 := r1+int(n[2])-1, c1+int(n[3])-1
+	if n[2] < 0 {
+		r1, r2 = r1+int(n[2])+1, r1
+	}
+	if n[3] < 0 {
+		c1, c2 = c1+int(n[3])+1, c1
+	}
+	if r1 < 1 || c1 < 1 || r2 > MaxRows || c2 > MaxCols {
+		return ErrRef
+	}
+	return Value{Type: TypeRange, Refs: []Area3{{a.Sheet, Area{R1: r1, C1: c1, R2: r2, C2: c2}}}}
+}
+
+// indirect is the reference INDIRECT reads in a text, written as L1C1 when
+// the second argument is FALSE.
+func (c *Context) indirect(v []Value) Value {
+	s, err := c.text(v[0])
+	if err != nil {
+		return *err
+	}
+	if len(v) > 1 {
+		a1, err := c.boolean(v[1])
+		if err != nil {
+			return *err
+		}
+		if !a1 {
+			return c.indirectL1C1(strings.TrimSpace(s))
+		}
+	}
+	tokens, e := Tokens(strings.TrimSpace(s))
+	if e != nil || len(tokens) != 1 {
+		return ErrRef
+	}
+	switch tokens[0].Kind {
+	case Reference:
+		if tokens[0].Ref.Book != "" {
+			// That workbook is not open.
+			return ErrRef
+		}
+		return c.ref(tokens[0].Ref)
+	case Name:
+		x := c.name(nameExpr{name: tokens[0].Text})
+		if x.Type != TypeRange {
+			return ErrRef
+		}
+		return x
+	}
+	return ErrRef
 }
 
 // indexCall is INDEX. A row and a column alone give a reference when the first
@@ -474,6 +516,10 @@ func (c *Context) tableLookup(v []Value, across bool) Value {
 	size := t.Cols
 	if across {
 		keys, size = row(t, 0), t.Rows
+	}
+	// An array of options copies the keys again for each.
+	if c.made += len(keys); !c.hold(0) {
+		return ErrNum
 	}
 	if sorted {
 		keys = blankless(keys)

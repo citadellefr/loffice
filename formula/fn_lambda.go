@@ -124,7 +124,7 @@ func (c *Context) element(v Value) Value {
 	case TypeLambda:
 		return ErrCalc
 	}
-	return v
+	return c.deref(v)
 }
 
 // variableName is the name an argument of LET or LAMBDA declares.

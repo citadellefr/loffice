@@ -29,16 +29,22 @@ func init() {
 		}},
 		"COUNT": {min: 1, max: 255, call: func(c *Context, args []Expr) Value {
 			n := 0
-			c.each(args, func(v Value, direct bool) bool {
-				if v.Type == TypeNumber {
-					n++
-				} else if direct && v.Type != TypeError {
-					if _, err := c.number(v); err == nil && v.Type != TypeBlank {
-						n++
-					}
+			for _, a := range args {
+				given := c.Eval(a)
+				if isRefs(given) {
+					return ErrValue // not an error left out of the count
 				}
-				return true
-			})
+				c.eachOf(given, func(v Value, direct bool) bool {
+					if v.Type == TypeNumber {
+						n++
+					} else if direct && v.Type != TypeError {
+						if _, err := c.number(v); err == nil && v.Type != TypeBlank {
+							n++
+						}
+					}
+					return true
+				})
+			}
 			return Num(float64(n))
 		}},
 		"COUNTA": {min: 1, max: 255, call: func(c *Context, args []Expr) Value {
@@ -48,7 +54,11 @@ func init() {
 					n++
 					continue
 				}
-				c.eachOf(c.Eval(a), func(v Value, direct bool) bool {
+				given := c.Eval(a)
+				if isRefs(given) {
+					return ErrValue // not an error counted
+				}
+				c.eachOf(given, func(v Value, direct bool) bool {
 					if v.Type != TypeBlank || direct {
 						n++
 					}
@@ -57,12 +67,11 @@ func init() {
 			}
 			return Num(float64(n))
 		}},
-		"COUNTBLANK": {min: 1, max: 1, call: func(c *Context, args []Expr) Value {
-			v := c.Eval(args[0])
-			if v.Type != TypeRange || len(v.Refs) != 1 {
+		"COUNTBLANK": byValue(1, 1, func(c *Context, v []Value) Value {
+			if v[0].Type != TypeRange || len(v[0].Refs) != 1 {
 				return ErrValue
 			}
-			a := v.Refs[0]
+			a := v[0].Refs[0]
 			total := (a.R2 - a.R1 + 1) * (a.C2 - a.C1 + 1)
 			c.Book.Cells(a, func(_, _ int, x Value) bool {
 				if !(x.Type == TypeText && x.Str == "") {
@@ -71,7 +80,7 @@ func init() {
 				return true
 			})
 			return Num(float64(total))
-		}},
+		}),
 		"COUNTIF":    ifs(2, 2, noSum, countOf),
 		"COUNTIFS":   ifs(2, 254, noSum, countOf),
 		"AVERAGEIF":  ifs(2, 3, sumLast, averageOf),
