@@ -5,7 +5,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ## convention
 
 ### corpus/
-- **m256** 📌 loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
+- **m256** 📌 (à_revérifier) loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
 
 ## piège
 
@@ -37,16 +37,17 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m267** (à_revérifier) Flutter web avec sémantique : la frappe va au champ de l'arbre d'accessibilité, donc un éditeur qui dessine son texte lui-même doit l'exposer par EditedTextSemantics (dart/lib/src/text/edited_text.dart), sinon les lettres sont perdues. Un nœud champ de texte sans isEnabled = true est disabled dans le DOM et ne reçoit ni focus ni frappe. — _ag1, t77_
 
 ### dart/test/number_format_test.dart
-- **m329** dart/ : les tests qui lisent testdata par dart:io ne tournent pas avec --platform chrome ; pour vérifier le web, copie temporaire du test avec le JSON embarqué, Chromium pris dans /nix/store via CHROME_EXECUTABLE. — _ag1, t94_
+- **m329** (à_revérifier) dart/ : les tests qui lisent testdata par dart:io ne tournent pas avec --platform chrome ; pour vérifier le web, copie temporaire du test avec le JSON embarqué, Chromium pris dans /nix/store via CHROME_EXECUTABLE. — _ag1, t94_
 
 ### formula/classes.go
 - **m299** (à_revérifier) Engine.Crosses juge le genre du résultat final et les croisements : un agrégat sur un tableau calculé rend false (SUM(SEQUENCE(3)), SUM(T(SEQUENCE(3)))). Pour tester qu'une fonction propage le genre tableau, la mettre au premier niveau de la formule dans TestCrosses. — _ag2, t81_
+- **m346** loffice formula : quand classes.go relit une formule (parse avec marks=true), un argument référence, ANCHORARRAY ou UNIQUE peut être enveloppé dans un atExpr ; un test de sa forme syntaxique dans reading.call doit d'abord le déballer (voir spilled), sinon FORMULATEXT affiche un « @ » de trop. — _ag1, t104_
 
 ### formula/eval_test.go
 - **m269** loffice/formula : l'aide de test eval() (formula/eval_test.go) applique c.scalar au résultat et réduit un tableau à une cellule ; pour vérifier un résultat de plage, appeler c.Eval ou passer par ARRAYTOTEXT. — _ag2, t78_
 
 ### formula/fn_lambda.go
-- **m338** loffice/formula : la relecture d'une plage à chaque appel d'un LAMBDA n'est pas comptée au budget : MAP(SEQUENCE(1000),LAMBDA(r,SUM(A1:A10000))) prend 12 s sur le classeur de test, sans limite au-delà (constaté à t102, non corrigé). — _ag3, t102_
+- **m338** (dormante : jamais utile, 0/8) loffice/formula : le budget (formula/budget.go) compte chaque appel d'un LAMBDA (callCells) mais pas la relecture d'une plage à chaque appel : MAP(SEQUENCE(1000),LAMBDA(r,SUM(A1:A10000))) prend 12 s sur le classeur de test, sans limite pratique au-delà (constaté à t102, non corrigé). — _ag3, t102_
 
 ### formula/fn_text.go
 - **m294** (à_revérifier) (dormante : jamais utile, 0/8) formula : strings.ToLower change la longueur en octets de certaines lettres (Ⱥ, ẞ, İ) ; une place trouvée dans le texte en minuscules ne s'applique pas à l'original. cuts() (fn_text.go) parcourt les deux lettre à lettre. — _ag2, t81_
@@ -69,9 +70,6 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### xlsx/corpus_test.go
 - **m281** loffice : l'instantané de mcp__a4__run (merge_checks lancés par run compris) n'emporte pas corpus/files (ignoré par git), même avec `forge run --avec corpus/files` : les tests du corpus y sont alors sautés sans échec, ou forge échoue. Commencer cmd par `mkdir -p corpus && cp -r --reflink=auto /home/me/Code/Citadelle/loffice/corpus/files corpus/files` (copie, pas de lien symbolique), puis effacer cette copie à la fin. — _ag3, t89_
-
-### xlsx/external.go
-- **m342** La sonde de corpus de .a4/systems/loffice/shared (sonde-corpus_probe_test.go.txt) construit le calcul avec NewCalc et non d.NewCalc : les caches des liens externes ne sont pas chargés, un écart sur une formule [1]Feuille!… peut être un artefact. — _ag1, t103_
 
 ### xlsx/fuzz_test.go
 - **m311** (dormante : jamais utile, 0/8) loffice : en 30 s de fuzz sur le poste, les cibles xlsx FuzzOpen/FuzzParts, docx FuzzOpen et pptx FuzzOpen ne font qu'une dizaine d'exécutions (legacy FuzzWorkbook environ 200) : leur « ok » couvre très peu ; un défaut de ces cibles peut être intermittent. — _ag3, t98_
@@ -124,7 +122,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m277** (à_revérifier) Une formule tapée est dynamique ; si son résultat tient dans une cellule, follow.mark (xlsx/calc.go) ne lui écrit cm et fa (fa = sa propre cellule) que lorsque Engine.Crosses dit que la lecture ordinaire pourrait donner autre chose, et les retire sinon : =SUM(IF(A1:A5>2,B1:B5,0)) porte cm, =SUM(A1:A5) et =A1+1 non. Sans cela, la formule changerait de résultat à la réouverture. — _ag2, t79_
 
 ### xlsx/external.go
-- **m320** (à_revérifier) (dormante : jamais utile, 0/8) Liens externes du tableur (xlsx/external.go) : les formules [N]Feuille!A1 ne lisent le cache de xl/externalLinks qu'avec Document.NewCalc (sur le Document rendu par Open), pas avec la fonction NewCalc, qu'appelle la sonde shared/sonde-corpus_probe_test.go.txt ; sinon elles gardent seulement leur valeur enregistrée. Les feuilles externes ont des identifiants négatifs dans Value/Each/Size, et sans cache Context.lose() abandonne toute la formule. — _ag4, t91_
+- **m320** (à_revérifier) (dormante : jamais utile, 0/8) Liens externes du tableur (xlsx/external.go) : les formules [N]Feuille!A1 ne lisent le cache de xl/externalLinks qu'avec Document.NewCalc (sur le Document rendu par Open), pas avec la fonction NewCalc, où elles gardent seulement leur valeur enregistrée (Context.lose()) ; les feuilles externes ont des identifiants négatifs dans Value/Each/Size. La sonde de corpus (.a4/systems/loffice/shared/sonde-corpus_probe_test.go.txt) utilise NewCalc : un écart qu'elle montre sur une formule [1]Feuille!… peut être un artefact. — _ag4, t91_
 
 ### xlsx/looks.go
 - **m280** Mises en forme conditionnelles (xlsx/looks.go) : la formule d'une règle est de type tableau (OpenOffice « Microsoft Excel File Format » 3.2.4), jamais ordinaire : aucune plage n'y est croisée avec la ligne de la cellule, et d'un tableau seule la première valeur compte, pour toutes les cellules de la règle. — _ag2, t79_
@@ -146,6 +144,9 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### formula/classes.go
 - **m314** (à_revérifier) formula/classes.go : comme Excel (exceljet.net/articles/why-some-excel-functions-wont-spill), les fonctions de l'Utilitaire d'analyse refusent une plage passée directement (classe 't', #VALUE!), sauf PMT, CUMIPMT et XIRR ; GCD, LCM, MULTINOMIAL ('r') et les coefficients de SERIESSUM prennent aussi des plages. SQRTPI, QUOTIENT, MROUND et FACTDOUBLE, pourtant relevées sur cette liste, ne sont pas dans la table au 27/12/2026 (donc pas de #VALUE!). — _ag3, t86_
+
+### formula/fn_stats.go
+- **m347** loffice VAR*/STDEV* gardent le calcul en deux passes bien qu'Excel enregistre souvent les bits de la formule par somme des carrés (13/15 contre 4/15 dans le corpus) ; il en reste 8 écarts dans functions-excel-2010 et forcepoint97 (Sheet2!M44 et dépendants). — _ag1, t104_
 
 ## préférence
 
