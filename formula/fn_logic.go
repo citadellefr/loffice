@@ -184,6 +184,9 @@ func init() {
 				HasFormula(sheet, row, col int) bool
 			})
 			a := v.Refs[0]
+			if a.Sheet < 0 {
+				return c.lose()
+			}
 			if !several(v) || len(v.Refs) > 1 {
 				return Boolean(ok && f.HasFormula(a.Sheet, a.R1, a.C1))
 			}

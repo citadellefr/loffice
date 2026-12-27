@@ -298,6 +298,10 @@ func (c *Context) indirect(v []Value) Value {
 	}
 	switch tokens[0].Kind {
 	case Reference:
+		if tokens[0].Ref.Book != "" {
+			// That workbook is not open.
+			return ErrRef
+		}
 		return c.ref(tokens[0].Ref)
 	case Name:
 		x := c.name(nameExpr{name: tokens[0].Text})
@@ -691,7 +695,7 @@ func (c *Context) indirectL1C1(s string) Value {
 		s = s[i+1:]
 	}
 	a, ok := readL1C1(s, c.Row, c.Col)
-	if !ok {
+	if !ok || r.Book != "" {
 		return ErrRef
 	}
 	r.Area = a

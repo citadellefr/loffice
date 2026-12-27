@@ -1,0 +1,296 @@
+[
+ {
+  "locale": "en",
+  "n": 123456.789,
+  "code": "|#,e-#|",
+  "want": "|1e5|"
+ },
+ {
+  "locale": "en",
+  "n": 123456.789,
+  "code": "|#e-#%|",
+  "want": "|1e5%|"
+ },
+ {
+  "locale": "en",
+  "n": 1.23456789e-05,
+  "code": "|#|e+|#|",
+  "want": "|1|e|-5|"
+ },
+ {
+  "locale": "en",
+  "n": 123456.789,
+  "code": "|0.0|e+|0|",
+  "want": "|1.2|e|+5|"
+ },
+ {
+  "locale": "en",
+  "n": -1.23456789e-05,
+  "code": "|0|e-|0|",
+  "want": "-|1|e|-5|"
+ },
+ {
+  "locale": "en",
+  "n": 0,
+  "code": "|####.####|e-|#|",
+  "want": "|0000.|e|0|"
+ },
+ {
+  "locale": "en",
+  "n": 0,
+  "code": "|?.?|e-|?|",
+  "want": "|0. |e|0|"
+ },
+ {
+  "locale": "en",
+  "n": 0,
+  "code": "|#.#|e+|????|",
+  "want": "|0.|e|+   0|"
+ },
+ {
+  "locale": "en",
+  "n": 1.2345678e+142,
+  "code": "|#.#|e+|????|",
+  "want": "|1.2|e|+ 142|"
+ },
+ {
+  "locale": "en",
+  "n": 1234567,
+  "code": "?,?????????",
+  "want": "    1,234,567"
+ },
+ {
+  "locale": "en",
+  "n": -1234567,
+  "code": "?,?????????",
+  "want": "-    1,234,567"
+ },
+ {
+  "locale": "en",
+  "n": 0.75,
+  "code": "|#\\:#/#|",
+  "want": "|3/4|"
+ },
+ {
+  "locale": "en",
+  "n": -0.75,
+  "code": "|#-#-#\\:#/#|",
+  "want": "-|--3/4|"
+ },
+ {
+  "locale": "en",
+  "n": 23.75,
+  "code": "|#\\:#=/=#|",
+  "want": "|23:3=/=4|"
+ },
+ {
+  "locale": "en",
+  "n": 3.75,
+  "code": "|#_#/#|",
+  "want": "|15 /4|"
+ },
+ {
+  "locale": "en",
+  "n": 23.75,
+  "code": "|#\\:? ?0#/000",
+  "want": "|2:3  03/004"
+ },
+ {
+  "locale": "en",
+  "n": 0,
+  "code": "|#\\:? ?0#/000",
+  "want": "|:0  00/001"
+ },
+ {
+  "locale": "en",
+  "n": 0,
+  "code": "|#\\:?=/=?|",
+  "want": "|0      |"
+ },
+ {
+  "locale": "en",
+  "n": 0.75,
+  "code": "|#\\:?=/=?|",
+  "want": "| 3=/=4|"
+ },
+ {
+  "locale": "en",
+  "n": 0,
+  "code": "|#\\:0=/=#|",
+  "want": "|0=/=1|"
+ },
+ {
+  "locale": "en",
+  "n": 0,
+  "code": "|?\\:0=/=?|",
+  "want": "|0:0=/=1|"
+ },
+ {
+  "locale": "en",
+  "n": 0,
+  "code": "|0\\:#=/=#|",
+  "want": "|0|"
+ },
+ {
+  "locale": "en",
+  "n": 0.75,
+  "code": "|0\\:#=/=#|",
+  "want": "|0:3=/=4|"
+ },
+ {
+  "locale": "en",
+  "n": 3.14159,
+  "code": "s:m\" @ hour \"[hh]",
+  "date1904": true,
+  "want": "53:23 @ hour 75"
+ },
+ {
+  "locale": "en",
+  "n": 3.14159,
+  "code": "s\" secs and \"[m]\" mins\"",
+  "date1904": true,
+  "want": "53 secs and 4523 mins"
+ },
+ {
+  "locale": "en",
+  "n": 3.14159,
+  "code": "\"It was \"[h]\" [yes, \"h\"] hours and \"mm:ss",
+  "date1904": true,
+  "want": "It was 75 [yes, 75] hours and 23:53"
+ },
+ {
+  "locale": "en",
+  "n": 3.14159,
+  "code": "[s]\" [yes, \"ss\"] seconds\"",
+  "date1904": true,
+  "want": "271433 [yes, 271433] seconds"
+ },
+ {
+  "locale": "en",
+  "n": 0.08546296296296296,
+  "code": "[hh]:mm:ss.0",
+  "date1904": true,
+  "want": "02:03:04.0"
+ },
+ {
+  "locale": "en",
+  "n": 0,
+  "code": "[mm]:ss.0",
+  "date1904": true,
+  "want": "00:00.0"
+ },
+ {
+  "locale": "en",
+  "n": 0,
+  "code": "[ss].000",
+  "date1904": true,
+  "want": "00.000"
+ },
+ {
+  "locale": "en",
+  "n": -0.08546296296296296,
+  "code": "[h]:m:s.000",
+  "date1904": true,
+  "want": "-2:3:4.000"
+ },
+ {
+  "locale": "en",
+  "n": -0.08546296296296296,
+  "code": "[m]:s.000",
+  "date1904": true,
+  "want": "-123:4.000"
+ },
+ {
+  "locale": "en",
+  "n": -0.08546296296296296,
+  "code": "[s].000",
+  "date1904": true,
+  "want": "-7384.000"
+ },
+ {
+  "locale": "en",
+  "n": 17816.607951388887,
+  "code": "h:m:s",
+  "date1904": true,
+  "want": "14:35:27"
+ },
+ {
+  "locale": "en",
+  "n": 17816.607951388887,
+  "code": "hh:mm:ss a/p",
+  "date1904": true,
+  "want": "02:35:27 p"
+ },
+ {
+  "locale": "en",
+  "n": 17816.607951388887,
+  "code": "h:m:s.000 A/P",
+  "date1904": true,
+  "want": "2:35:27.000 P"
+ },
+ {
+  "locale": "en",
+  "n": 17816.607951388887,
+  "code": "d \\d\\a\\y\\s h a/p",
+  "date1904": true,
+  "want": "11 days 2 p"
+ },
+ {
+  "locale": "en",
+  "n": 10,
+  "code": "[<10]#\" Wow\"",
+  "want": "10"
+ },
+ {
+  "locale": "en",
+  "n": 10,
+  "code": "[>10]#\" Big\"",
+  "want": "10"
+ },
+ {
+  "locale": "en",
+  "n": 11,
+  "code": "[<=10]#\" Wow\"",
+  "want": "11"
+ },
+ {
+  "locale": "en",
+  "n": 10,
+  "code": "[<>10]#\" Wow\"",
+  "want": "10"
+ },
+ {
+  "locale": "en",
+  "n": -11,
+  "code": "[=-10]#\" Wow\"",
+  "want": "-11"
+ },
+ {
+  "locale": "en",
+  "n": 1,
+  "bool": true,
+  "code": ";;;\"h\"\"I\"",
+  "want": "hI"
+ },
+ {
+  "locale": "en",
+  "n": 1,
+  "bool": true,
+  "code": ";;;-@-@-",
+  "want": "-TRUE-TRUE-"
+ },
+ {
+  "locale": "en",
+  "n": 1,
+  "bool": true,
+  "code": ";;;\\@@\\@",
+  "want": "@TRUE@"
+ },
+ {
+  "locale": "en",
+  "n": 1,
+  "bool": true,
+  "code": ";;;@-",
+  "want": "TRUE-"
+ }
+]

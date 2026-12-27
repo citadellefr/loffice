@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 var update = flag.Bool("update", false, "rewrite the vectors in testdata/formula")
@@ -132,4 +135,64 @@ func TestFormatVectors(t *testing.T) {
 	if old, err := os.ReadFile(path); err != nil || !bytes.Equal(old, b.Bytes()) {
 		t.Fatalf("%s is stale: go test ./formula -run FormatVectors -update", path)
 	}
+}
+
+// TestFormatsExcel replays what Excel saved for TEXT in its own
+// workbooks.
+func TestFormatsExcel(t *testing.T) {
+	data, err := os.ReadFile("../testdata/formula/formats-excel.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors []struct {
+		Locale   string  `json:"locale"`
+		N        float64 `json:"n"`
+		Code     string  `json:"code"`
+		Want     string  `json:"want"`
+		Date1904 bool    `json:"date1904"`
+		Bool     bool    `json:"bool"` // n is a boolean
+	}
+	if err := json.Unmarshal(data, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vectors {
+		l := English
+		if v.Locale == "fr" {
+			l = French
+		}
+		var got string
+		if v.Bool {
+			code := strings.ReplaceAll(v.Code, `"`, `""`)
+			got = eval(t, nil, l, "TEXT("+strconv.FormatBool(v.N != 0)+`,"`+code+`")`).Str
+		} else {
+			got = l.Format(v.N, ParseFormat(v.Code), v.Date1904)
+		}
+		if got != v.Want {
+			t.Errorf("%v with %q = %q, want %q", v.N, v.Code, got, v.Want)
+		}
+	}
+}
+
+// TestFormatHostile formats with malformed codes and codes as long as a
+// cell: nothing panics nor takes time beyond their length.
+func TestFormatHostile(t *testing.T) {
+	long := func(s string) string { return strings.Repeat(s, maxText/len(s)) }
+	start := time.Now()
+	for _, code := range []string{
+		"\u212a\u212a\u212ageneral", "\xff\xfeam/pm", `"open`, "[open", `\`, "_", "*", "a/", "/0", "0/", "E+", "[h].", ";;;;;;",
+		long("0"), long("?"), "0." + long("#"), "0." + long("?"), "# " + long("?") + "/" + long("?"), "#" + long(" ") + "/0",
+		long("E+"), "0" + long("E+0"), long("/"), long("0/"), long("m "), long("[h]"), long("a/p"), long("@"),
+		"h:mm:ss." + long("0"), "[s]." + long("0"), long(";"), long(","), "0" + long("%"), long(`\`),
+	} {
+		f := ParseFormat(code)
+		for _, n := range []float64{0, -1, 0.5, 1234567.891, 1e308, -1e308} {
+			English.Format(n, f, false)
+			English.Format(n, f, true)
+		}
+		English.FormatText(long("x"), f)
+		if d := time.Since(start); d > time.Minute {
+			t.Fatalf("still at %.20q after %v", code, d)
+		}
+	}
+	t.Log(time.Since(start))
 }

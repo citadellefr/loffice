@@ -15,8 +15,8 @@ type (
 	boolExpr   bool
 	errorExpr  string
 	refExpr    struct{ ref *Ref }
-	// nameExpr is a defined name, possibly of another sheet.
-	nameExpr struct{ sheet, name string }
+	// nameExpr is a defined name, possibly of another sheet or workbook.
+	nameExpr struct{ book, sheet, name string }
 	// structExpr is a structured reference to a table.
 	structExpr struct{ s Structured }
 	// unaryExpr is -x, +x, or @x, the implicit intersection.
@@ -51,8 +51,11 @@ type (
 	// missingExpr is an argument left out: IF(A1,,2).
 	missingExpr struct{}
 	// boundExpr is a reference whose sheets are known, nil when they are
-	// not.
-	boundExpr struct{ refs []Area3 }
+	// not. It is lost when they are of another workbook and unknown.
+	boundExpr struct {
+		refs []Area3
+		lost bool
+	}
 )
 
 func (numberExpr) expr()  {}
@@ -284,14 +287,17 @@ func (p *parser) primary() (Expr, error) {
 		if s, ok := ParseStructured(t.Text); ok {
 			return structExpr{s}, nil
 		}
-		sheet, name := "", t.Text
+		book, sheet, name := "", "", t.Text
 		if i := strings.LastIndexByte(name, '!'); i >= 0 {
-			_, sheet, _ = splitPrefix(name[:i])
+			if book, sheet, _ = splitPrefix(name[:i]); book == "0" {
+				// The workbook of the formula itself.
+				book = ""
+			}
 			name = name[i+1:]
 		} else {
 			name = trimParam(name)
 		}
-		return nameExpr{sheet, name}, nil
+		return nameExpr{book, sheet, name}, nil
 	case Function:
 		if err := p.enter(); err != nil {
 			return nil, err

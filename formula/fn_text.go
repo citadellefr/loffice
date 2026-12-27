@@ -269,8 +269,9 @@ func init() {
 				}
 				return textResult(c.Locale.FormatText(x.Str, f))
 			case TypeBool:
+				// a boolean is text: the fourth section, or the first with @
 				s, _ := c.text(x)
-				return Str(s)
+				return textResult(c.Locale.FormatText(s, f))
 			}
 			return textResult(c.Locale.Format(x.Num, f, c.Date1904))
 		}),

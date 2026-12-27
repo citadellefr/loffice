@@ -2,6 +2,7 @@ package formula
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -72,10 +73,13 @@ func ParseFormat(code string) *Format {
 		}
 	}
 	if len(f.sections) == 0 {
-		f.sections = []*fmtSection{{general: true, tokens: []fmtToken{{kind: tokGeneral}}}}
+		f.sections = []*fmtSection{generalSection}
 	}
 	return f
 }
+
+// generalSection writes a number in General format; it is never modified.
+var generalSection = &fmtSection{general: true, tokens: []fmtToken{{kind: tokGeneral}}}
 
 // splitSections cuts a code at the semicolons outside quotes and brackets.
 func splitSections(code string) []string {
@@ -108,7 +112,6 @@ var colorNames = []string{"black", "blue", "cyan", "green", "magenta", "red", "w
 func parseSection(code string) *fmtSection {
 	s := &fmtSection{}
 	lit := func(t string) { s.tokens = append(s.tokens, fmtToken{kind: tokLiteral, text: t}) }
-	lower := strings.ToLower(code)
 	for i := 0; i < len(code); {
 		c := code[i]
 		switch {
@@ -140,7 +143,7 @@ func parseSection(code string) *fmtSection {
 			}
 			s.bracket(code[i+1:i+j], lit)
 			i += j + 1
-		case strings.HasPrefix(lower[i:], "general"):
+		case hasPrefixFold(code[i:], "general"):
 			s.general = true
 			s.tokens = append(s.tokens, fmtToken{kind: tokGeneral})
 			i += 7
@@ -154,7 +157,7 @@ func parseSection(code string) *fmtSection {
 					n++
 				}
 				if n > 0 {
-					s.secDigits = n
+					s.secDigits = min(n, maxSecDigits)
 					s.tokens = append(s.tokens, fmtToken{kind: tokDate, text: "." + strings.Repeat("0", n)})
 					i += 1 + n
 					continue
@@ -197,13 +200,14 @@ func parseSection(code string) *fmtSection {
 			s.text = true
 			s.tokens = append(s.tokens, fmtToken{kind: tokText})
 			i++
-		case strings.HasPrefix(lower[i:], "am/pm"):
+		case hasPrefixFold(code[i:], "am/pm"):
 			s.ampm, s.date = true, true
 			s.tokens = append(s.tokens, fmtToken{kind: tokDate, text: "AM/PM"})
 			i += 5
-		case strings.HasPrefix(lower[i:], "a/p"):
+		case hasPrefixFold(code[i:], "a/p"):
 			s.ampm, s.date = true, true
-			s.tokens = append(s.tokens, fmtToken{kind: tokDate, text: "A/P"})
+			// A/P or a/p: written in the case of the code
+			s.tokens = append(s.tokens, fmtToken{kind: tokDate, text: code[i : i+3]})
 			i += 3
 		case strings.ContainsRune("ymdhse", rune(c|0x20)) && !(c|0x20 == 'e' && !s.date):
 			j := i
@@ -216,11 +220,38 @@ func parseSection(code string) *fmtSection {
 		default:
 			_, n := utf8.DecodeRuneInString(code[i:])
 			lit(code[i : i+n])
+			if c == '/' {
+				s.tokens[len(s.tokens)-1].part = 's'
+			}
 			i += n
 		}
 	}
+	s.looseFraction()
 	s.parts()
 	return s
+}
+
+// looseFraction makes a fraction of a section that has literals between
+// the numerator and its slash: #\:#=/=#.
+func (s *fmtSection) looseFraction() {
+	if s.fraction || s.date || slices.ContainsFunc(s.tokens, func(t fmtToken) bool { return t.kind == tokDecimal || t.kind == tokExp }) {
+		return
+	}
+	slash, digit := -1, false
+	for i, t := range s.tokens {
+		switch {
+		case t.kind == tokDigit && slash >= 0:
+			s.tokens[slash] = fmtToken{kind: tokSlash}
+			s.fraction = true
+			return
+		case t.kind == tokDigit:
+			digit = true
+		case t.part == 's' && digit:
+			slash = i
+		case slash >= 0 && strings.ContainsAny(t.text, "123456789"):
+			return
+		}
+	}
 }
 
 // bracket reads what a section holds in brackets: a color, a condition,
@@ -301,7 +332,7 @@ func (s *fmtSection) parts() {
 		}
 	}
 	if s.fraction {
-		// the digits right before the slash are the numerator; an integer
+		// the last digits before the slash are the numerator; an integer
 		// part is separated from them by something else
 		last := -1
 		for i, t := range s.tokens {
@@ -310,7 +341,11 @@ func (s *fmtSection) parts() {
 				break
 			}
 		}
-		for i := last - 1; i >= 0 && s.tokens[i].kind == tokDigit; i-- {
+		i := last - 1
+		for i >= 0 && s.tokens[i].kind == tokLiteral {
+			i--
+		}
+		for ; i >= 0 && s.tokens[i].kind == tokDigit; i-- {
 			s.tokens[i].part = 'n'
 		}
 	}
@@ -328,7 +363,8 @@ func (s *fmtSection) parts() {
 			continue
 		}
 		prev, next := s.nearDate(i, -1), s.nearDate(i, 1)
-		if prev != "" && (prev[0] == 'h' || strings.HasPrefix(prev, "[h")) || next != "" && (next[0] == 's' || strings.HasPrefix(next, "[s")) {
+		afterSeconds := s.elapsed && (strings.HasPrefix(prev, "s") || strings.HasPrefix(prev, "[s"))
+		if afterSeconds || prev != "" && (prev[0] == 'h' || strings.HasPrefix(prev, "[h")) || next != "" && (next[0] == 's' || strings.HasPrefix(next, "[s")) {
 			t.text = strings.ToUpper(t.text)
 		}
 	}
@@ -351,7 +387,9 @@ func (f *Format) IsDate() bool {
 
 // section is the section that writes n, and whether n is written without
 // its sign: the second section writes negative numbers, the third zero.
-// Conditions such as [>=100] choose among the first two otherwise.
+// Conditions such as [>=100] choose among the first two otherwise. A
+// number that misses the condition of the only section is written in
+// General format.
 func (f *Format) section(n float64) (*fmtSection, bool) {
 	s := f.sections
 	if s[0].cond != "" || len(s) > 1 && s[1].cond != "" {
@@ -364,6 +402,9 @@ func (f *Format) section(n float64) (*fmtSection, bool) {
 			if sec.cond == "" && !sec.text {
 				return sec, false
 			}
+		}
+		if len(s) == 1 {
+			return generalSection, false
 		}
 		return s[0], false
 	}
@@ -388,10 +429,18 @@ func (l *Locale) Format(n float64, f *Format, date1904 bool) string {
 		out = strings.Replace(out, ".", l.Decimal, 1)
 		return l.literals(s, out)
 	case s.date:
-		if n < 0 {
+		switch {
+		case n >= 0:
+			return l.formatDate(n, s, date1904)
+		case !date1904:
 			return strings.Repeat("#", 11)
 		}
-		return l.formatDate(n, s, date1904)
+		// the 1904 system writes negative times with a sign
+		out := l.formatDate(-n, s, date1904)
+		if math.Round(-n*s.unitsPerDay()) != 0 {
+			out = "-" + out
+		}
+		return out
 	}
 	return l.formatNumber(n, s, len(f.sections) == 1 || s == f.sections[0] && n >= 0)
 }
@@ -410,6 +459,10 @@ func (l *Locale) FormatText(t string, f *Format) string {
 	}
 	var b strings.Builder
 	for _, tok := range s.tokens {
+		// a text longer than a cell holds is refused: stop building it
+		if b.Len() > 3*maxText {
+			break
+		}
 		switch tok.kind {
 		case tokText:
 			b.WriteString(t)
@@ -435,11 +488,14 @@ func (l *Locale) literals(s *fmtSection, number string) string {
 }
 
 func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
-	for range s.percent {
-		n *= 100
-	}
-	for range s.scale {
-		n /= 1000
+	// in scientific notation, % does not multiply nor commas divide
+	if !s.exp {
+		for range s.percent {
+			n *= 100
+		}
+		for range s.scale {
+			n /= 1000
+		}
 	}
 	neg := n < 0 && signed
 	n = math.Abs(n)
@@ -459,19 +515,44 @@ func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
 		r := strconv.FormatFloat(roundWith(n, s.fracDigits, math.Round), 'f', s.fracDigits, 64)
 		intStr, fracStr, _ = strings.Cut(r, ".")
 	}
-	intStr = strings.TrimLeft(intStr, "0")
+	// scientific notation writes zero with all its integer digits
+	if !s.exp {
+		intStr = strings.TrimLeft(intStr, "0")
+	}
 	if neg && strings.Trim(intStr+fracStr, "0") == "" && num == 0 {
 		neg = false
 	}
+	// a fraction of zero writes 0, unless # leaves it to a numerator
+	// that shows it
+	if s.fraction && intStr == "" && num == 0 && s.intDigits > 0 &&
+		(!strings.Contains(s.placeholders('n'), "0") || !strings.HasSuffix(s.placeholders('i'), "#")) {
+		intStr = "0"
+	}
 
 	ints := l.integer(s, intStr)
+	from, to, spaces := s.fractionGap(ints, num)
+	fracPH := s.placeholders('f')
+	expPH := s.placeholders('e')
+	// decimals before this one are written even when "#" or "?"
+	significant := len(strings.TrimRight(fracStr, "0"))
 	var b strings.Builder
 	if neg {
 		b.WriteByte('-')
 	}
 	fi, ii := 0, 0
+	expSign := ""
 	done := map[byte]bool{}
-	for _, t := range s.tokens {
+	for i, t := range s.tokens {
+		if i >= from && i <= to {
+			if spaces {
+				width := 1
+				if t.kind == tokLiteral {
+					width = utf8.RuneCountInString(t.text)
+				}
+				b.WriteString(strings.Repeat(" ", width))
+			}
+			continue
+		}
 		switch t.kind {
 		case tokLiteral:
 			if t.part == 'D' {
@@ -482,15 +563,17 @@ func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
 		case tokDecimal:
 			b.WriteString(l.Decimal)
 		case tokSlash:
-			if !done['-'] {
-				b.WriteByte('/')
-			}
+			b.WriteByte('/')
 		case tokExp:
 			b.WriteString(t.text[:1])
 			if strings.HasPrefix(expStr, "-") {
-				b.WriteByte('-')
+				expSign = "-"
 			} else if t.text[1] == '+' {
-				b.WriteByte('+')
+				expSign = "+"
+			}
+			// the sign goes right before the digits of the exponent
+			if expPH == "" {
+				b.WriteString(expSign)
 			}
 		case tokDigit:
 			switch t.part {
@@ -498,7 +581,7 @@ func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
 				b.WriteString(ints[ii])
 				ii++
 			case 'f':
-				b.WriteString(decimal(s, fracStr, fi))
+				b.WriteString(decimal(fracPH[fi], fracStr, fi, significant))
 				fi++
 			default:
 				if done[t.part] {
@@ -507,14 +590,8 @@ func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
 				done[t.part] = true
 				switch t.part {
 				case 'e':
-					b.WriteString(padDigits(strings.TrimPrefix(expStr, "-"), s.placeholders('e'), true))
+					b.WriteString(expSign + padDigits(strings.TrimPrefix(expStr, "-"), expPH, true))
 				case 'n':
-					if num == 0 && intStr != "" {
-						// a whole number: the fraction is left blank
-						b.WriteString(strings.Repeat(" ", len(s.placeholders('n'))+1+len(s.placeholders('d'))))
-						done['d'], done['-'] = true, true
-						continue
-					}
 					b.WriteString(padDigits(strconv.FormatInt(num, 10), s.placeholders('n'), true))
 				case 'd':
 					b.WriteString(padDigits(strconv.FormatInt(den, 10), s.placeholders('d'), false))
@@ -523,6 +600,36 @@ func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
 		}
 	}
 	return b.String()
+}
+
+// fractionGap is the tokens from..to of a fraction with an integer part
+// that are not written, and whether spaces stand for them: all of the
+// fraction of a whole number, or what separates an integer part that
+// writes no digit from the numerator. "?" asks for the spaces.
+func (s *fmtSection) fractionGap(ints []string, num int64) (from, to int, spaces bool) {
+	if !s.fraction || s.intDigits == 0 {
+		return 0, -1, false
+	}
+	lastInt, firstNum, lastDen := -1, -1, -1
+	for i, t := range s.tokens {
+		switch {
+		case t.kind == tokDigit && t.part == 'i':
+			lastInt = i
+		case t.kind == tokDigit && t.part == 'n' && firstNum < 0:
+			firstNum = i
+		case t.kind == tokDigit && t.part == 'd' || t.part == 'D':
+			lastDen = i
+		}
+	}
+	numPH := s.placeholders('n')
+	spaces = strings.Contains(s.placeholders('i')+numPH, "?")
+	switch {
+	case num == 0 && !strings.Contains(numPH, "0"):
+		return lastInt + 1, lastDen, spaces || strings.Contains(s.placeholders('d'), "?")
+	case !strings.ContainsAny(strings.Join(ints, ""), "0123456789"):
+		return lastInt + 1, firstNum - 1, spaces
+	}
+	return 0, -1, false
 }
 
 // placeholders are the digit placeholders of a part of the number.
@@ -560,22 +667,24 @@ func (l *Locale) integer(s *fmtSection, digits string) []string {
 	if !s.thousands {
 		return out
 	}
-	// the digits written, counted from the right
+	// the digits and the padding written, counted from the right; a
+	// separator that falls in the padding is a space
 	count := 0
 	for j := range k {
-		count += len(strings.TrimSpace(out[j]))
+		count += len(out[j])
 	}
 	seen := 0
 	for j := range k {
 		var b strings.Builder
 		for i := range len(out[j]) {
 			b.WriteByte(out[j][i])
-			if out[j][i] == ' ' {
-				continue
-			}
 			seen++
 			if left := count - seen; left > 0 && left%3 == 0 {
-				b.WriteString(l.Groups[0])
+				if out[j][i] == ' ' {
+					b.WriteByte(' ')
+				} else {
+					b.WriteString(l.Groups[0])
+				}
 			}
 		}
 		out[j] = b.String()
@@ -583,43 +692,43 @@ func (l *Locale) integer(s *fmtSection, digits string) []string {
 	return out
 }
 
-// decimal is what the i-th placeholder of the decimals writes: "#" and
-// "?" leave out the zeros that end the decimals, "?" as spaces.
-func decimal(s *fmtSection, digits string, i int) string {
-	ph := s.placeholders('f')
+// decimal is what a placeholder of the decimals writes for the i-th: "#"
+// and "?" leave out the zeros that end the decimals, "?" as spaces.
+func decimal(ph byte, digits string, i, significant int) string {
 	d := byte('0')
 	if i < len(digits) {
 		d = digits[i]
 	}
-	if ph[i] == '0' || strings.Trim(digits[min(i, len(digits)):], "0") != "" {
+	if ph == '0' || i < significant {
 		return string(d)
 	}
-	if ph[i] == '?' {
+	if ph == '?' {
 		return " "
 	}
 	return ""
 }
 
-// padDigits pads digits to their placeholders, on the left or the right:
-// "0" with zeros, "?" with spaces, "#" with nothing.
+// padDigits pads digits to their placeholders: "0" with zeros, "?" with
+// spaces, "#" with nothing. The padding is on the left, except the spaces
+// of a denominator (left false), which follow it.
 func padDigits(digits, ph string, left bool) string {
-	var pad strings.Builder
-	for i := len(digits); i < len(ph); i++ {
-		c := ph[len(ph)-1-i]
+	var before, after strings.Builder
+	for i := range max(len(ph)-len(digits), 0) {
+		c, out := ph[i], &before
 		if !left {
-			c = ph[i]
+			c = ph[len(digits)+i]
+			if c == '?' {
+				out = &after
+			}
 		}
 		switch c {
 		case '0':
-			pad.WriteByte('0')
+			out.WriteByte('0')
 		case '?':
-			pad.WriteByte(' ')
+			out.WriteByte(' ')
 		}
 	}
-	if left {
-		return pad.String() + digits
-	}
-	return digits + pad.String()
+	return before.String() + digits + after.String()
 }
 
 // scientific writes n with intDigits before the decimal point and
@@ -690,16 +799,37 @@ var (
 	englishDays        = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
 )
 
+// unitsPerDay is how many of the smallest unit of time shown make a day:
+// the second, or its decimals.
+func (s *fmtSection) unitsPerDay() float64 {
+	return 86400 * math.Pow(10, float64(s.secDigits))
+}
+
+// maxSecDigits bounds the decimals of seconds read in a code.
+const maxSecDigits = 9
+
 func (l *Locale) formatDate(n float64, s *fmtSection, date1904 bool) string {
-	// round to the precision shown: the second, or its decimals
-	unit := 86400 * math.Pow(10, float64(s.secDigits))
-	n = math.Round(n*unit) / unit
+	// count in whole units of the precision shown, so that no float error
+	// drops a second
+	unit := s.unitsPerDay()
+	total := math.Round(n * unit)
+	if math.IsInf(total, 0) || math.IsNaN(total) {
+		return strings.Repeat("#", 11)
+	}
+	inDay := math.Mod(total, unit)
+	n = (total - inDay) / unit // whole days
 	day := dayOf(n, date1904)
-	frac := n - math.Floor(n)
-	secs := frac * 86400
-	h := int(secs / 3600)
-	mi := int(secs/60) % 60
-	sec := math.Mod(secs, 60)
+	perSec := int64(unit / 86400)
+	secs := int(int64(inDay) / perSec)
+	h := secs / 3600
+	mi := secs / 60 % 60
+	sec := secs % 60
+	// in all, for [h] [m] [s]
+	hours := math.Floor(total / (3600 * float64(perSec)))
+	minutes := math.Floor(total / (60 * float64(perSec)))
+	seconds := math.Floor(total / float64(perSec))
+	// after [h], h shows the same hours in all; so does s after [s]
+	allHours, allSeconds := false, false
 	french := l.Decimal == ","
 	c := &Context{Date1904: date1904}
 	var b strings.Builder
@@ -743,6 +873,10 @@ func (l *Locale) formatDate(n float64, s *fmtSection, date1904 bool) string {
 					b.WriteString(englishDays[w][:3])
 				}
 			case "h", "hh":
+				if allHours {
+					b.WriteString(padTime(hours, len(t.text)))
+					continue
+				}
 				hh := h
 				if s.ampm {
 					hh = h % 12
@@ -759,33 +893,40 @@ func (l *Locale) formatDate(n float64, s *fmtSection, date1904 bool) string {
 				b.WriteString(strconv.Itoa(mi))
 			case "MM":
 				b.WriteString(pad2(mi))
-			case "s":
-				b.WriteString(strconv.Itoa(int(sec)))
-			case "ss":
-				b.WriteString(pad2(int(sec)))
+			case "s", "ss":
+				switch {
+				case allSeconds:
+					b.WriteString(padTime(seconds, len(t.text)))
+				case t.text == "ss":
+					b.WriteString(pad2(sec))
+				default:
+					b.WriteString(strconv.Itoa(sec))
+				}
 			case "[h]", "[hh]":
-				b.WriteString(strconv.Itoa(int(math.Floor(n * 24))))
+				allHours = true
+				b.WriteString(padTime(hours, len(t.text)-2))
 			case "[m]", "[mm]":
-				b.WriteString(strconv.Itoa(int(math.Floor(n * 1440))))
+				b.WriteString(padTime(minutes, len(t.text)-2))
 			case "[s]", "[ss]":
-				b.WriteString(strconv.Itoa(int(math.Floor(n * 86400))))
+				allSeconds = true
+				b.WriteString(padTime(seconds, len(t.text)-2))
 			case "AM/PM":
 				if h < 12 {
 					b.WriteString("AM")
 				} else {
 					b.WriteString("PM")
 				}
-			case "A/P":
+			case "A/P", "a/p", "A/p", "a/P":
 				if h < 12 {
-					b.WriteString("A")
+					b.WriteString(t.text[:1])
 				} else {
-					b.WriteString("P")
+					b.WriteString(t.text[2:])
 				}
 			default:
 				switch {
 				case strings.HasPrefix(t.text, "."):
-					d := strconv.FormatFloat(sec-math.Floor(sec), 'f', s.secDigits, 64)
-					b.WriteString(l.Decimal + d[strings.IndexByte(d, '.')+1:])
+					d := strconv.FormatInt(int64(inDay)%perSec, 10)
+					b.WriteString(l.Decimal + strings.Repeat("0", s.secDigits-len(d)) + d)
 				case strings.HasPrefix(t.text, "mmmm"):
 					if french {
 						b.WriteString(frenchMonths[day.m-1])
@@ -808,7 +949,7 @@ func (l *Locale) formatDate(n float64, s *fmtSection, date1904 bool) string {
 				case strings.HasPrefix(t.text, "hh"):
 					b.WriteString(pad2(h))
 				case strings.HasPrefix(t.text, "ss"):
-					b.WriteString(pad2(int(sec)))
+					b.WriteString(pad2(sec))
 				case strings.HasPrefix(t.text, "dd"):
 					b.WriteString(pad2(day.d))
 				}
@@ -818,6 +959,16 @@ func (l *Locale) formatDate(n float64, s *fmtSection, date1904 bool) string {
 		}
 	}
 	return b.String()
+}
+
+// padTime writes a count of hours, minutes or seconds on two digits when
+// its code has two letters.
+func padTime(n float64, width int) string {
+	v := strconv.FormatFloat(n, 'f', 0, 64)
+	if width > 1 && len(v) < 2 {
+		return "0" + v
+	}
+	return v
 }
 
 func pad2(n int) string {

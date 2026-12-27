@@ -133,8 +133,14 @@ func next(f string, i int) (Token, error) {
 	if ref, n, ok := readRef(f, i); ok {
 		return Token{Kind: Reference, Text: f[i : i+n], Pos: i, Ref: ref}, nil
 	}
-	// a structured reference of the table holding the formula: [@Col]
 	if c == '[' {
+		// a name of another workbook: [1]!Total, [1]Sheet1!Total
+		if p, ok := prefixLen(f[i:]); ok {
+			if m := identLen(f[i+p:]); m > 0 {
+				return tok(Name, p+m)
+			}
+		}
+		// a structured reference of the table holding the formula: [@Col]
 		n, ok := bracketLen(f[i:])
 		if !ok {
 			return Token{}, ErrSyntax
@@ -233,7 +239,8 @@ func bracketLen(s string) (int, bool) {
 }
 
 // prefixLen is the length of the sheet prefix s starts with, "!"
-// included: Sheet1!, 'My sheet'!, Sheet1:Sheet3!, [1]Sheet1!.
+// included: Sheet1!, 'My sheet'!, Sheet1:Sheet3!, [1]Sheet1!, or that of a
+// workbook alone, [1]!.
 func prefixLen(s string) (int, bool) {
 	n := 0
 	if strings.HasPrefix(s, "[") {
@@ -242,6 +249,9 @@ func prefixLen(s string) (int, bool) {
 			return 0, false
 		}
 		n = end + 1
+		if n < len(s) && s[n] == '!' {
+			return n + 1, true
+		}
 	}
 	if n < len(s) && s[n] == '\'' {
 		for j := n + 1; j < len(s); j++ {
