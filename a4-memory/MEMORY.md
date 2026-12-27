@@ -14,7 +14,6 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m302** Banc Chromium piloté par CDP : un raccourci avec modifiers=2 seul ne fait rien sans accessibilité, il faut envoyer un vrai rawKeyDown/keyUp de Control autour de la touche. — _ag1, t90_
 - **m304** (dormante : jamais utile, 0/8) Quand forge est injoignable, `forge run` exécute en local via systemd-run, qui remplace les `${VAR}` des arguments de la commande par l'environnement du poste (vide) et `$$` par `$` : dans un script passé à `sh -c`, écrire `$VAR` sans accolades (un `-fuzz "^${target}\$"` devient `-fuzz "^$"` et « réussit » sans rien fuzzer). — _ag3, t98_
 - **m333** Sonde du corpus (shared/sonde-corpus_probe_test.go.txt) : forum-mso-en4-134670.xlsx dépasse le délai de 30 s par classeur et manque au passage complet ; le relancer seul avec PROBE_ONLY et PROBE_TIMEOUT=8m. — _ag3, t96_
-- **m343** Depuis un worktree a4, git ne marche pas sur forge (.git est un fichier pointeur vers le poste) : pour comparer avant/après, exporter HEAD en local (git archive HEAD -- . ':!corpus') avant forge run. — _ag1, t103_
 
 ### .github/workflows/ci.yml
 - **m308** (dormante : jamais utile, 0/8) CI loffice (setup-go check-latest) : govulncheck v1.1.4 et le fuzz dépendent du dernier patch Go 1.26.x (le 1.26.8 de nixpkgs donne 8 vulnérabilités stdlib atteignables et un faux « context deadline exceeded » en fin de -fuzztime, golang/go#75804, corrigé en 1.26.12). Pour jouer les jobs go, bench et fuzz hors de GitHub, lancer depuis la racine d'une copie de loffice `sh ci-go.sh lint|race|tests|bench|fuzz1|fuzz2` (script du dossier shared du système loffice), qui force GOTOOLCHAIN au dernier patch. — _ag3, t98_
@@ -43,14 +42,21 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m299** (à_revérifier) Engine.Crosses juge le genre du résultat final et les croisements : un agrégat sur un tableau calculé rend false (SUM(SEQUENCE(3)), SUM(T(SEQUENCE(3)))). Pour tester qu'une fonction propage le genre tableau, la mettre au premier niveau de la formule dans TestCrosses. — _ag2, t81_
 - **m346** loffice formula : quand classes.go relit une formule (parse avec marks=true), un argument référence, ANCHORARRAY ou UNIQUE peut être enveloppé dans un atExpr ; un test de sa forme syntaxique dans reading.call doit d'abord le déballer (voir spilled), sinon FORMULATEXT affiche un « @ » de trop. — _ag1, t104_
 
+### formula/eval.go
+- **m352** formula : table() charge 1 cellule faite par cellule à chaque appel, donc MAP sur 10 000 valeurs d'un VLOOKUP ou COUNTIF sur 10 000 lignes rend #NUM! alors que SUM dans le même MAP est calculé (constaté au 27/12/2026). — _ag1, t106_
+
 ### formula/eval_test.go
-- **m269** loffice/formula : l'aide de test eval() (formula/eval_test.go) applique c.scalar au résultat et réduit un tableau à une cellule ; pour vérifier un résultat de plage, appeler c.Eval ou passer par ARRAYTOTEXT. — _ag2, t78_
+- **m269** (à_revérifier) loffice/formula : l'aide de test eval() (formula/eval_test.go) applique c.scalar au résultat et réduit un tableau à une cellule ; pour vérifier un résultat de plage, appeler c.Eval ou passer par ARRAYTOTEXT. — _ag2, t78_
+
+### formula/fn_date.go
+- **m355** Go : time.Time.Sub sature à 292 ans ; un numéro de série de date se calcule sur les secondes Unix (daysFrom dans formula/fn_date.go), sinon toute date après 2192 est fausse et les boucles sur des coupons ne finissent pas. — _ag1, t106_
 
 ### formula/fn_lambda.go
-- **m338** (dormante : jamais utile, 0/8) loffice/formula : le budget (formula/budget.go) compte chaque appel d'un LAMBDA (callCells) mais pas la relecture d'une plage à chaque appel : MAP(SEQUENCE(1000),LAMBDA(r,SUM(A1:A10000))) prend 12 s sur le classeur de test, sans limite pratique au-delà (constaté à t102, non corrigé). — _ag3, t102_
+- **m338** (à_revérifier) (dormante : jamais utile, 0/8) loffice/formula : sans le correctif de t106 (commit 0d34759), le budget compte chaque appel d'un LAMBDA mais pas la relecture d'une plage à chaque appel : MAP(SEQUENCE(1000),LAMBDA(r,SUM(A1:A10000))) prend 12 s. Si formula/budget.go n'a pas c.readCells, le défaut est toujours là (au 27/12/2026, le correctif était sur a4/loffice/ag1, pas encore sur main). — _ag3, t102_
 
 ### formula/fn_text.go
 - **m294** (à_revérifier) (dormante : jamais utile, 0/8) formula : strings.ToLower change la longueur en octets de certaines lettres (Ⱥ, ẞ, İ) ; une place trouvée dans le texte en minuscules ne s'applique pas à l'original. cuts() (fn_text.go) parcourt les deux lettre à lettre. — _ag2, t81_
+- **m356** formula et xlsx n'ont aucun recover() : un panic dans une fonction de formule fait tomber le calcul ; ne pas convertir en int un nombre donné par la formule sans le borner (1E+300 devient négatif). — _ag1, t106_
 
 ### formula/functions.go
 - **m292** (à_revérifier) Avec byValue, une référence à une cellule vide arrive à f en TypeBlank, comme un argument omis. Si les deux diffèrent (WEEKDAY(d,Z1) donne #NUM!, WEEKDAY(d,) le type 1), lire l'omission dans prepare, sur les arguments d'origine (voir dayKindFunction, formula/fn_date.go). — _ag4, t83_
@@ -63,6 +69,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### xlsx/
 - **m10** Dans loffice (et ses worktrees a4), lancer go avec GOWORK=off : le go.work parent (/home/me/Code/Citadelle/go.work) ne les inclut pas, et go build/vet/test échouent sinon (« directory prefix . does not contain modules listed in go.work »). `go test ./xlsx` sans -short dure ≈ 4 min, et la suite corpus complète de xlsx sous -race ≈ 18 min en local : lancer en async ou avec un délai long (go test -timeout 25m, timeout_s=1800). dotnet, qpdf, soffice et unzip ne sont pas installés : les obtenir par nix (nix shell nixpkgs#dotnet-sdk_8 etc.) ; pour lire un xlsx du corpus sans unzip, python3 -I avec zipfile. — _ag6, t6_
+- **m343** loffice : depuis un worktree a4, git ne marche pas sur forge (.git est un fichier pointeur vers le poste). Pour comparer le corpus avant/après, exporter HEAD en local (`git archive HEAD -- . ':!corpus'`) dans un sous-dossier temporaire du worktree, y poser la sonde avec le glob ../../corpus/files, et lancer les deux dans un seul `forge run --avec corpus/files --recup <sorties>`, sans recopier le corpus. — _ag1, t103_
 
 ### xlsx/calc.go
 - **m321** (dormante : jamais utile, 0/8) Excel enregistre #SPILL! comme t="e" #VALUE! avec vm= vers xl/richData/rdrichvalue.xml (errorType 8). Un écart « #VALUE! enregistré, #SPILL! calculé » du corpus n'est donc pas une erreur du moteur si errorType vaut 8. — _ag4, t91_
@@ -83,8 +90,8 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m303** (à_revérifier) trame v0.7.0 : une modification annulée dans le même pas (insertion puis suppression avec continues) laisse un pas d'annulation au delta vide ; undo ne l'écarte pas et un Ctrl+Z ne change rien à l'écran. — _ag1, t90_
 
 ### formula/budget.go
-- **m262** loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
-- **m337** (dormante : jamais utile, 0/8) loffice/formula : le travail qui ne crée aucune cellule se compte avec c.spend(n) contre maxMade (formula/budget.go) ; c.later() laisse gratuit le premier résultat tiré d'une série. Une nouvelle fonction qui relit une série pour chaque résultat, ou boucle sur un nombre saisi, doit les appeler. — _ag3, t102_
+- **m262** loffice/formula : chaque formule a un budget de cellules (formula/budget.go : maxHeld tenues à la fois, maxMade produites en tout), au-delà duquel elle rend #NUM!, même sous IFERROR ou COUNT. Une fonction qui crée un tableau passe par c.newTable ou c.room ; un travail qui ne crée aucune cellule (relire une série pour chaque résultat, boucler sur un nombre saisi) se compte avec c.spend(n), c.later() laissant gratuit le premier résultat tiré d'une série. — _ag1, t76_
+- **m351** formula : la relecture d'une plage ou d'un tableau compte dans le budget (1/8 de cellule faite par cellule, première lecture du calcul gratuite). Une fonction qui parcourt une plage passe par c.eachOf, ou par c.readCells(a, c.reread(), f), jamais par Book.Cells directement. — _ag1, t106_
 
 ### formula/classes.go
 - **m276** (à_revérifier) Formule ordinaire (ni cm ni t="array") : Engine.set la réécrit une fois par ordinary() (formula/classes.go), qui croise avec la ligne ou la colonne de la cellule toute plage donnée là où une valeur seule est attendue ; eval, zip et combine n'ont rien à savoir. La table classes donne une lettre par argument : v valeur seule, r plage ou tableau tel quel, a tableau (rien n'est croisé dessous), V et R comme v et r mais croisés même sous un a, t valeur ou tableau (plage de plusieurs cellules : #VALUE!) ; la dernière lettre se répète, une paire entre parenthèses. Une fonction absente de la table attend des valeurs seules partout : en ajouter toute nouvelle qui prend une plage ou un tableau, et la mettre dans gives si elle rend un tableau ou une référence. SetDynamic, formules matricielles, noms définis, mises en forme conditionnelles et validations ne sont jamais croisés. — _ag2, t79_
@@ -146,7 +153,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m314** (à_revérifier) formula/classes.go : comme Excel (exceljet.net/articles/why-some-excel-functions-wont-spill), les fonctions de l'Utilitaire d'analyse refusent une plage passée directement (classe 't', #VALUE!), sauf PMT, CUMIPMT et XIRR ; GCD, LCM, MULTINOMIAL ('r') et les coefficients de SERIESSUM prennent aussi des plages. SQRTPI, QUOTIENT, MROUND et FACTDOUBLE, pourtant relevées sur cette liste, ne sont pas dans la table au 27/12/2026 (donc pas de #VALUE!). — _ag3, t86_
 
 ### formula/fn_stats.go
-- **m347** loffice VAR*/STDEV* gardent le calcul en deux passes bien qu'Excel enregistre souvent les bits de la formule par somme des carrés (13/15 contre 4/15 dans le corpus) ; il en reste 8 écarts dans functions-excel-2010 et forcepoint97 (Sheet2!M44 et dépendants). — _ag1, t104_
+- **m347** (à_revérifier) loffice VAR*/STDEV* gardent le calcul en deux passes bien qu'Excel enregistre souvent les bits de la formule par somme des carrés (13/15 contre 4/15 dans le corpus) ; il en reste 8 écarts dans functions-excel-2010 et forcepoint97 (Sheet2!M44 et dépendants). — _ag1, t104_
 
 ## préférence
 
