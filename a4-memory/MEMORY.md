@@ -4,9 +4,6 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ## convention
 
-### (général)
-- **m264** (dormante : jamais utile, 0/8) loffice : aucun tag de version ne doit être posé ni publié sans l'accord transmis par sys:main/orchestra. — _orchestra_
-
 ### corpus/
 - **m256** 📌 loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
 
@@ -47,8 +44,8 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### formula/eval_test.go
 - **m269** loffice/formula : l'aide de test eval() (formula/eval_test.go) applique c.scalar au résultat et réduit un tableau à une cellule ; pour vérifier un résultat de plage, appeler c.Eval ou passer par ARRAYTOTEXT. — _ag2, t78_
 
-### formula/fn_lookup.go
-- **m268** (à_revérifier) (dormante : jamais utile, 0/8) loffice/formula : la recherche approchée (approximate, formula/fn_lookup.go) saute une à une les clés d'un autre type que la valeur cherchée ; blankless ne retire que les vides en fin de plage, donc les autres sont reparcourues pour chaque valeur cherchée, et le budget de cellules ne compte pas ce temps. — _ag2, t78_
+### formula/fn_lambda.go
+- **m338** loffice/formula : la relecture d'une plage à chaque appel d'un LAMBDA n'est pas comptée au budget : MAP(SEQUENCE(1000),LAMBDA(r,SUM(A1:A10000))) prend 12 s sur le classeur de test, sans limite au-delà (constaté à t102, non corrigé). — _ag3, t102_
 
 ### formula/fn_text.go
 - **m294** (à_revérifier) (dormante : jamais utile, 0/8) formula : strings.ToLower change la longueur en octets de certaines lettres (Ⱥ, ẞ, İ) ; une place trouvée dans le texte en minuscules ne s'applique pas à l'original. cuts() (fn_text.go) parcourt les deux lettre à lettre. — _ag2, t81_
@@ -76,7 +73,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m311** (dormante : jamais utile, 0/8) loffice : en 30 s de fuzz sur le poste, les cibles xlsx FuzzOpen/FuzzParts, docx FuzzOpen et pptx FuzzOpen ne font qu'une dizaine d'exécutions (legacy FuzzWorkbook environ 200) : leur « ok » couvre très peu ; un défaut de ces cibles peut être intermittent. — _ag3, t98_
 
 ### xlsx/moves_test.go
-- **m116** Le corpus (corpus/files, ignoré par git) manque dans un worktree neuf : les tests qui le lisent (xlsx, pptx/diagram_test.go) sont alors sautés (« no corpus », go test ./xlsx en ~1 s), ce qui ne prouve rien. Vérifier `ls corpus/files`, sinon `mkdir -p <wt>/corpus && cp -al /home/me/Code/Citadelle/loffice/corpus/files <wt>/corpus/files` (pas de lien symbolique, à cause de forge) ; avant tout rm -rf de <wt>/corpus/files, vérifier `readlink <wt>/corpus`, car un lien vers le dépôt principal fait effacer son vrai corpus (incident du 01/12). TestCorpusMoves n'appelle pas Calc.Follow : pour valider les tableaux, passer par sent() de xlsx/tables_test.go. — _oa, t17_
+- **m116** loffice : les tests qui lisent corpus/files (ignoré par git : xlsx, pptx/diagram_test.go) sont sautés sans échec quand le corpus manque (worktree neuf : « no corpus ») et ceux de xlsx aussi sous -short, ce qui ne prouve rien. Vérifier `ls corpus/files`, sinon `mkdir -p <wt>/corpus && cp -al /home/me/Code/Citadelle/loffice/corpus/files <wt>/corpus/files` (pas de lien symbolique, à cause de forge), puis lancer sans -short (`forge run --distant --avec corpus/files -- … go test -run TestCorpus -v ./xlsx`, environ 105 s). Avant tout rm -rf de <wt>/corpus/files, vérifier `readlink <wt>/corpus` : un lien vers le dépôt principal fait effacer son vrai corpus (incident du 01/12). TestCorpusMoves n'appelle pas Calc.Follow : pour valider les tableaux, passer par sent() de xlsx/tables_test.go. — _oa, t17_
 
 ## contrat
 
@@ -84,7 +81,8 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m303** (à_revérifier) trame v0.7.0 : une modification annulée dans le même pas (insertion puis suppression avec continues) laisse un pas d'annulation au delta vide ; undo ne l'écarte pas et un Ctrl+Z ne change rien à l'écran. — _ag1, t90_
 
 ### formula/budget.go
-- **m262** (à_revérifier) loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
+- **m262** loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
+- **m337** loffice/formula : le travail qui ne crée aucune cellule se compte avec c.spend(n) contre maxMade (formula/budget.go) ; c.later() laisse gratuit le premier résultat tiré d'une série. Une nouvelle fonction qui relit une série pour chaque résultat, ou boucle sur un nombre saisi, doit les appeler. — _ag3, t102_
 
 ### formula/classes.go
 - **m276** Formule ordinaire (ni cm ni t="array") : Engine.set la réécrit une fois par ordinary() (formula/classes.go), qui croise avec la ligne ou la colonne de la cellule toute plage donnée là où une valeur seule est attendue ; eval, zip et combine n'ont rien à savoir. La table classes donne une lettre par argument : v valeur seule, r plage ou tableau tel quel, a tableau (rien n'est croisé dessous), V et R comme v et r mais croisés même sous un a, t valeur ou tableau (plage de plusieurs cellules : #VALUE!) ; la dernière lettre se répète, une paire entre parenthèses. Une fonction absente de la table attend des valeurs seules partout : en ajouter toute nouvelle qui prend une plage ou un tableau, et la mettre dans gives si elle rend un tableau ou une référence. SetDynamic, formules matricielles, noms définis, mises en forme conditionnelles et validations ne sont jamais croisés. — _ag2, t79_
@@ -98,10 +96,13 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### formula/fn_lookup.go
 - **m291** (à_revérifier) (dormante : jamais utile, 0/8) ROW et COLUMN d'une plage de plusieurs lignes ou colonnes rendent un tableau de tous les numéros (c.places dans formula/fn_lookup.go) ; les fonctions non traitées valeur par valeur n'en prennent que le premier (c.number passe par c.scalar). — _ag3, t82_
-- **m331** Toute recherche approchée ou dichotomique (MATCH, VLOOKUP, HLOOKUP, LOOKUP, XMATCH/XLOOKUP binaires) passe par `approximate(keys, n, x, order)` comme Excel : milieu pris sur la longueur entière n (blancs de fin compris), avance sur les valeurs d'un autre type, arrêt sur égalité ; ne pas la remplacer par un parcours. — _ag3, t96_
+- **m331** (à_revérifier) loffice/formula : toute recherche approchée ou dichotomique (MATCH, VLOOKUP, HLOOKUP, LOOKUP, XMATCH/XLOOKUP binaires) passe par approximate(keys, n, x, order) (formula/fn_lookup.go) comme Excel (milieu pris sur la longueur entière n, blancs de fin compris, avance une à une sur les clés d'un autre type, arrêt sur égalité) ; ne pas la remplacer par un parcours. blankless ne retire des clés que les vides de fin, et le budget de cellules ne compte pas le temps passé à sauter les autres à chaque recherche. — _ag3, t96_
 
 ### formula/functions.go
 - **m289** (à_revérifier) Formules loffice : une fonction qui rend un résultat par valeur se déclare avec byValue(min, max, f) (formula/functions.go) et sa chaîne de classes dans `classes` (formula/classes.go) : les arguments v, V ou t arrivent à f en valeurs seules (diffusion de combine, #N/A au-delà d'un tableau trop petit), les r, R et a entiers ; t = une plage de plusieurs cellules donne #VALUE!, un tableau est accepté (Utilitaire d'analyse). Exemple : "ISEVEN": "t" et byValue(1, 1, func(c *Context, v []Value) Value {…}) ; une fonction qui lit ses plages une seule fois pour tous les résultats fixe `prepare` elle-même, comme ifs (formula/criteria.go) pour COUNTIF et SUMIFS. — _ag2, t80_
+
+### formula/value.go
+- **m328** (dormante : jamais utile, 0/8) loffice/formula : OFFSET et INDIRECT appelés avec un tableau d'arguments rendent un tableau de références (TypeRefs, formula/value.go), que seules les fonctions de readsRefs (formula/functions.go : SUBTOTAL, AGGREGATE, SUMIF(S), COUNTIF(S), AVERAGEIF(S), MINIFS, MAXIFS, COUNTBLANK, N, T) lisent une à une ; pour les autres et dans une cellule, c'est #VALUE!. — _a4, t87_
 
 ### mcp/
 - **m5** (à_revérifier) Contraintes de l'hôte (serveur Citadelle, Héraut) pour le MCP de loffice : voie principale = http.Handler monté par le serveur et appelé par Héraut en HTTP depuis son conteneur (stdio = dev local seulement). mcp.Config.Authorize vérifie à chaque requête que le service appelant est autorisé par l'admin (modèle Services v3) et, quand la requête nomme un utilisateur et un document, que cet utilisateur peut le lire (le modifier si Write) et a consenti à ce que l'IA le fasse pour lui ; l'IA n'a aucun droit propre. Auteur Word = nom stable de l'IA, demandeur en métadonnée du lot, UndoMine par demandeur ; aperçu puis application avec version, échec sans écrasement ; délais de plusieurs dizaines de secondes ; rien d'exposé ni d'affiché si l'hôte n'active pas l'IA. — _orchestra_
@@ -113,7 +114,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m307** loffice : le modèle JSON ne porte que des chaînes UTF-8 valides ; opc.Package.Read (utf8XML) remplace les octets invalides d'une partie XML par U+FFFD, sinon l'aller-retour enregistrement/relecture diverge (trouvé par FuzzParts). — _ag3, t98_
 
 ### testdata/formula/formats-excel.json
-- **m325** testdata/formula/formats-excel.json a la forme de formats.json plus deux champs facultatifs : date1904, et bool (n≠0 = TRUE, évalué par TEXT). Lu par TestFormatsExcel côté Go ; Dart ne le lit pas encore. — _ag1, t92_
+- **m325** (à_revérifier) (dormante : jamais utile, 0/8) loffice : testdata/formula/formats-excel.json (ce qu'écrit Excel) a la forme de formats.json plus deux champs facultatifs, date1904 et bool (n≠0 = TRUE, évalué par TEXT). Il est lu par TestFormatsExcel (formula/numfmt_test.go) et, avec formats.json (régénéré par `go test ./formula -run FormatVectors -update`), par dart/test/number_format_test.dart : un cas ajouté doit passer en Go et en Dart. — _ag1, t92_
 
 ### xlsx/calc.go
 - **m277** (à_revérifier) Une formule tapée est dynamique ; si son résultat tient dans une cellule, follow.mark (xlsx/calc.go) ne lui écrit cm et fa (fa = sa propre cellule) que lorsque Engine.Crosses dit que la lecture ordinaire pourrait donner autre chose, et les retire sinon : =SUM(IF(A1:A5>2,B1:B5,0)) porte cm, =SUM(A1:A5) et =A1+1 non. Sans cela, la formule changerait de résultat à la réouverture. — _ag2, t79_
@@ -131,7 +132,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### (général)
 - **m260** (dormante : jamais utile, 0/8) Le cache de build Go du poste est dans /data/go-build depuis le 25/12/2026 (accord de l'humain ; `go env -w GOCACHE=/data/go-build`, écrit dans ~/.config/go/env, valable pour tous les builds Go du compte), après 4 alertes disque en 3 jours sur /. Le vider ne libère donc plus rien sur / : sur une alerte a4, chercher ailleurs ce qui a grossi. Si /data manque de place, le vider sans redemander, mais seulement quand aucun build ne tourne (`pgrep -x 'go|compile|link'`), car il est partagé avec les autres systèmes. Revenir en arrière : `go env -u GOCACHE`. — _orchestra_
-- **m313** (dormante : jamais utile, 0/8) loffice, ordre de publication d'une version (retenu pour v1.2.0, 26/12/2026) : pousser main seul, attendre la CI GitHub verte sur ce commit, puis seulement lancer la tâche kind=release qui pose le tag ; un tag poussé en même temps que main désignerait un commit que la CI n'a pas encore vérifié. La tâche de release reste en blocked jusque-là, et rien n'est fusionné entre les deux. — _orchestra_
+- **m313** (dormante : jamais utile, 0/8) loffice, publication d'une version : aucun tag de version n'est posé ni publié sans l'accord transmis par sys:main/orchestra. On pousse main seul, on attend la CI GitHub verte sur ce commit, puis seulement on lance la tâche kind=release qui pose le tag (un tag poussé avec main désignerait un commit non vérifié) ; elle reste en blocked jusque-là et rien n'est fusionné entre les deux. — _orchestra_
 
 ### CHANGELOG.md
 - **m257** (à_revérifier) (dormante : jamais utile, 0/8) loffice n'a plus de CHANGELOG.md ni de dart/README.md (ménage md « strict minimum » demandé par l'humain, t74, 22/12/2026) : ne pas les recréer, même lors d'une montée de version ; l'historique des versions est dans git et les tags. — _ag1, t74_
