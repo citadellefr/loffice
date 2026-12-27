@@ -550,8 +550,9 @@ func (c *Context) tableLookup(v []Value, across bool) Value {
 	if across {
 		keys, size = row(t, 0), t.Rows
 	}
-	// An array of options copies the keys again for each.
-	if c.made += len(keys); !c.hold(0) {
+	// The keys are copied for each call, and each of an array of options:
+	// they count as cells read again.
+	if !c.spend(float64(len(keys) / cellsPerRead)) {
 		return ErrNum
 	}
 	n := len(keys)

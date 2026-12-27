@@ -1250,7 +1250,7 @@ func (b *engineBook) Cell(sheet, row, col int) Value {
 
 func (b *engineBook) Cells(a Area3, f func(row, col int, v Value) bool) {
 	e := (*Engine)(b)
-	if d, ok := e.bounds[a.Sheet]; !ok || d.R2 < a.R1 || d.R1 > a.R2 || d.C2 < a.C1 || d.C1 > a.C2 {
+	if !b.reached(a) {
 		b.sourceCells(a, f)
 		return
 	}
@@ -1270,6 +1270,25 @@ func (b *engineBook) Cells(a Area3, f func(row, col int, v Value) bool) {
 		}
 		return f(row, col, v)
 	})
+}
+
+// reached tells whether an area meets the cells the calculation gave
+// values.
+func (b *engineBook) reached(a Area3) bool {
+	d, ok := b.bounds[a.Sheet]
+	return ok && d.R2 >= a.R1 && d.R1 <= a.R2 && d.C2 >= a.C1 && d.C1 <= a.C2
+}
+
+// Passed is the most rows a read of an area passes: none of one kept, and no
+// more than the cells its sheet holds, when the source tells how many.
+func (b *engineBook) Passed(a Area3) int {
+	if !b.reached(a) && b.ranges[a] != nil {
+		return 0
+	}
+	if s, ok := b.src.(interface{ Filled(sheet int) int }); ok {
+		return s.Filled(a.Sheet)
+	}
+	return math.MaxInt
 }
 
 // spilt tells whether an area meets the cells a dynamic formula of the

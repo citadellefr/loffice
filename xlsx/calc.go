@@ -1026,6 +1026,18 @@ func (c *Calc) Each(a formula.Area3, f func(row, col int, v formula.Value) bool)
 	})
 }
 
+// Filled is how many cells a sheet holds, which bounds the rows a read of an
+// area of it passes.
+func (c *Calc) Filled(sheet int) int {
+	if sheet < 0 {
+		return len(c.externalSheet(sheet).cells)
+	}
+	if g := c.grid(sheet); g != nil {
+		return g.Len()
+	}
+	return 0
+}
+
 func (c *Calc) Size(sheet int) (int, int) {
 	if sheet < 0 {
 		x := c.externalSheet(sheet)

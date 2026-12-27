@@ -487,7 +487,7 @@ func (c *Context) visible(values []Value, skip int, refs bool) ([]Expr, *Value) 
 func (c *Context) visibleCells(a Area3, skip int) Value {
 	filled, _ := c.Book.Size(a.Sheet)
 	a.R2 = max(a.R1, min(a.R2, filled))
-	t := c.table(a)
+	t, shared := c.table(a), true
 	rows, _ := c.Book.(Rows)
 	nested, _ := c.Book.(interface {
 		Subtotal(sheet, row, col int) bool
@@ -504,6 +504,10 @@ func (c *Context) visibleCells(a Area3, skip int) Value {
 			x := t.Cells[k]
 			if x.Type != TypeBlank && (out || skip&skipErrors != 0 && x.Type == TypeError ||
 				skip&skipNested != 0 && nested != nil && nested.Subtotal(a.Sheet, row, a.C1+j)) {
+				if shared {
+					// the copy takes the place of the table in the count
+					t, shared = &Table{Rows: t.Rows, Cols: t.Cols, Cells: slices.Clone(t.Cells)}, false
+				}
 				t.Cells[k] = Value{}
 			}
 		}

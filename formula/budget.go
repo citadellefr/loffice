@@ -14,6 +14,10 @@ type budget struct {
 	// written into arrays take, in cells too, and made all that was ever
 	// made.
 	held, texts, made int
+	// cache holds the tables read from areas, which the reads that follow
+	// share; cached counts the cells their memory takes. See table.
+	cache  map[Area3]*Table
+	cached int
 	// answered is set once a function has computed a result from a series:
 	// see later. read is set once one has read a series: see reread.
 	answered, read bool
@@ -39,10 +43,15 @@ const (
 // cellsPerRead is how many cells read again take the time of one made: a
 // cell of a workbook takes 90 to 200 ns to read the first time and 13 ns from
 // what the engine keeps of the area, against 45 to 110 ns for a cell made. A
-// row an area spans takes an eighth of a cell, the time to pass one where it
-// holds nothing. A formula reads 500 million cells again at most: 7 s from
-// what the engine keeps, a minute or two for areas that all differ.
+// row passed takes a sixty-fourth of a cell: 8 to 80 ns where it holds cells
+// in other columns, and nothing where the sheet holds none in it or from what
+// the engine keeps (see passer). A formula reads 500 million cells again at
+// most: 7 s from what the engine keeps, a minute or two for areas that all
+// differ, more on a wide sheet whose columns read are nearly empty.
 const cellsPerRead = 8
+
+// keptCells is what a table kept takes beyond its cells, in cells.
+const keptCells = 4
 
 // exceed stops the formula being calculated, which becomes #NUM!.
 func (c *Context) exceed() {
@@ -58,10 +67,20 @@ func (c *Context) exceeds(n, limit int) bool {
 	return n > limit
 }
 
-// hold counts n cells more in use, telling whether the budget allows them.
+// hold counts n cells made and in use, telling whether the budget allows
+// them.
 func (c *Context) hold(n int) bool {
-	c.held += n
 	c.made += n
+	return c.use(n)
+}
+
+// use counts n cells more in use, telling whether the budget allows them.
+// The tables kept give way to them.
+func (c *Context) use(n int) bool {
+	c.held += n
+	if c.held+c.texts+c.cached > maxHeld {
+		c.cache, c.cached = nil, 0
+	}
 	if c.held+c.texts > maxHeld || c.made > maxMade {
 		c.exceed()
 	}
@@ -99,6 +118,10 @@ func (c *Context) reread() bool {
 	return counted
 }
 
+// passer is a Book which tells how many rows a read of an area passes at
+// most, when that may be fewer than those it spans.
+type passer interface{ Passed(a Area3) int }
+
 // readCells calls f with the cells of an area until f returns false, and
 // counts the read when counted is set. It tells whether to go on: f did, and
 // the budget allows it.
@@ -114,7 +137,11 @@ func (c *Context) readCells(a Area3, counted bool, f func(row, col int, v Value)
 	})
 	if counted {
 		rows, _ := c.Book.Size(a.Sheet)
-		n += max(min(a.R2, rows)-a.R1+1, 0) / cellsPerRead
+		span := max(min(a.R2, rows)-a.R1+1, 0)
+		if b, ok := c.Book.(passer); ok {
+			span = min(span, b.Passed(a))
+		}
+		n += span / cellsPerRead
 		more = c.spend(float64(n/cellsPerRead)) && more
 	}
 	return more

@@ -3,6 +3,7 @@ package formula
 import (
 	"math"
 	"testing"
+	"time"
 )
 
 // columnBook is two columns of rows cells, A the number of its row and B
@@ -188,6 +189,123 @@ func TestLoopsOfHugeNumbers(t *testing.T) {
 	} {
 		if got := eval(t, b, English, f).show(); got != want {
 			t.Errorf("%s = %s, want %s", f, got, want)
+		}
+	}
+}
+
+// A range a formula reads as a table at each call of a LAMBDA is not copied
+// each time.
+func TestTablesReadAgain(t *testing.T) {
+	b := columns(10000)
+	for _, tc := range []struct {
+		f    string
+		want func(r int) float64
+	}{
+		{"MAP(SEQUENCE(10000),LAMBDA(r,VLOOKUP(r,A1:B10000,2,FALSE)))", func(int) float64 { return 1 }},
+		{"MAP(SEQUENCE(10000),LAMBDA(r,VLOOKUP(r,A1:B10000,1,FALSE)))", func(r int) float64 { return float64(r) }},
+		{"MAP(SEQUENCE(10000),LAMBDA(r,COUNTIF(A1:A10000,r)))", func(int) float64 { return 1 }},
+	} {
+		v, d, _ := measure(t, b, tc.f)
+		t.Logf("%6.2fs %s", d.Seconds(), tc.f)
+		if !numbersOnly(v, 10000) {
+			t.Errorf("%s = %s, want 10000 numbers", tc.f, v.show())
+			continue
+		}
+		for i, x := range v.Arr.Cells {
+			if want := tc.want(i + 1); x.Num != want {
+				t.Errorf("%s: value %d = %v, want %v", tc.f, i+1, x.Num, want)
+				break
+			}
+		}
+	}
+
+	// Reading it again still counts.
+	f := "MAP(SEQUENCE(100000),LAMBDA(r,VLOOKUP(r,A1:B100000,2,FALSE)))"
+	v, d, _ := measure(t, columns(100000), f)
+	t.Logf("%6.2fs %s = %s", d.Seconds(), f, v.show())
+	if v.show() != "#NUM!" && !numbersOnly(v, 100000) {
+		t.Errorf("%s = %s, want #NUM! or 100000 numbers", f, v.show())
+	}
+	if d > time.Minute {
+		t.Errorf("%s took %v", f, d)
+	}
+}
+
+// A matrix function computes far more than it reads: a range it reads again
+// counts as made again.
+func TestMatricesReadAgain(t *testing.T) {
+	f := "MAP(SEQUENCE(4000),LAMBDA(r,SUM(MMULT(A1:B10000,{1;1}))))"
+	if v, _, _ := measure(t, columns(10000), f); v.show() != "#NUM!" {
+		t.Errorf("%s = %s, want #NUM!", f, v.show())
+	}
+}
+
+// markedBook has a formula in row 2, which is hidden too.
+type markedBook struct{ *mapBook }
+
+func (markedBook) HasFormula(_, r, _ int) bool  { return r == 2 }
+func (markedBook) Hidden(_, r int) (bool, bool) { return r == 2, false }
+
+// A function which changes the table it read leaves the range as it was for
+// the rest of the formula.
+func TestTablesLeftAlone(t *testing.T) {
+	b := markedBook{book(map[string]any{"A1": 1.0, "A2": 2.0, "A3": 3.0})}
+	for f, want := range map[string]string{
+		"LET(x,ISFORMULA(A1:A3),MATCH(2,A1:A3,0))":                          "2",
+		"LET(a,MATCH(2,A1:A3,0),x,ISFORMULA(A1:A3),a+MATCH(2,A1:A3,0))":     "4",
+		"LET(a,SUBTOTAL(109,A1:A3),a+MATCH(2,A1:A3,0))":                     "6",
+		"LET(a,MATCH(2,A1:A3,0),s,SUBTOTAL(109,A1:A3),s+MATCH(2,A1:A3,0))":  "6",
+		"LET(a,INDEX(A1:A3*1,0),x,ISFORMULA(A1:A3),SUM(a)+MATCH(1,--x,0))":  "8",
+		"LET(a,SORT(A1:A3,,-1),x,ISFORMULA(A1:A3),INDEX(a,1)+INDEX(x,2)*1)": "4",
+	} {
+		if got := eval(t, b, English, f).show(); got != want {
+			t.Errorf("%s = %s, want %s", f, got, want)
+		}
+	}
+}
+
+// sparseSource is a sheet of 100 000 rows whose column A holds ten values,
+// every 10 000 rows, and column B one.
+type sparseSource struct{ *sheetSource }
+
+func (s sparseSource) Size(int) (int, int) { return 100000, 2 }
+
+// Filled is the number of cells the sheet holds.
+func (s sparseSource) Filled(int) int { return len(s.cells) }
+
+// The rows of a range which hold nothing cost nothing to read again, so
+// they do not count in the budget of the formula.
+func TestSparseColumnsReadAgain(t *testing.T) {
+	s := sparseSource{&sheetSource{mapBook: book(nil), formulas: map[Pos]string{}}}
+	s.cells[[3]int{0, 100000, 2}] = Num(1)
+	for i := 1; i <= 10; i++ {
+		s.cells[[3]int{0, i * 10000, 1}] = Num(float64(i))
+	}
+	for _, tc := range []struct {
+		f    string
+		want func(r int) float64
+	}{
+		{"MAP(SEQUENCE(100000),LAMBDA(r,SUM(A:A)))", func(int) float64 { return 55 }},
+		// areas which all differ, none kept
+		{"MAP(SEQUENCE(100000),LAMBDA(r,SUM(INDEX(A:A,r):A100000)))", func(r int) float64 {
+			before := (r - 1) / 10000
+			return float64(55 - before*(before+1)/2)
+		}},
+	} {
+		e := NewEngine(s, Options{})
+		p := Pos{0, 1, 3}
+		e.SetDynamic(p, tc.f, nil)
+		start := time.Now()
+		out := e.Recalc([]Pos{p})
+		t.Logf("%6.2fs %s", time.Since(start).Seconds(), tc.f)
+		right := 0
+		for _, r := range out {
+			if r.Value.Type == TypeNumber && r.Value.Num == tc.want(r.Row) {
+				right++
+			}
+		}
+		if right != 100000 {
+			t.Errorf("%s: %d right numbers in %d results, the first %s, want 100000", tc.f, right, len(out), out[0].Value.show())
 		}
 	}
 }
