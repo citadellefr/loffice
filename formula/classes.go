@@ -283,7 +283,11 @@ func (r *reading) call(x callExpr, forced bool) (Expr, kind) {
 	args := make([]Expr, len(x.args))
 	for i, a := range x.args {
 		var given kind
-		switch c := class(x.name, i, len(x.args)); c {
+		c := class(x.name, i, len(x.args))
+		if n, ok := x.args[0].(numberExpr); ok && x.name == "AGGREGATE" && i == 3 && len(x.args) == 4 && n >= firstRanked {
+			c = 'v' // k, a single value for these functions
+		}
+		switch c {
 		case 'v', 'V':
 			args[i], given = r.value(a, forced && c == 'v')
 			k = max(k, given)

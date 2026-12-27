@@ -172,7 +172,8 @@ func init() {
 		"ISEVEN":    parity(0),
 		"ISODD":     parity(1),
 		"ISREF": {min: 1, max: 1, call: func(c *Context, args []Expr) Value {
-			return Boolean(c.Eval(args[0]).Type == TypeRange)
+			v := c.Eval(args[0])
+			return Boolean(v.Type == TypeRange || isRefs(v))
 		}},
 		"ISFORMULA": {min: 1, max: 1, call: func(c *Context, args []Expr) Value {
 			v := c.Eval(args[0])
@@ -183,10 +184,20 @@ func init() {
 				HasFormula(sheet, row, col int) bool
 			})
 			a := v.Refs[0]
-			return Boolean(ok && f.HasFormula(a.Sheet, a.R1, a.C1))
+			if !several(v) || len(v.Refs) > 1 {
+				return Boolean(ok && f.HasFormula(a.Sheet, a.R1, a.C1))
+			}
+			t := c.table(a)
+			if c.over {
+				return ErrNum
+			}
+			for i := range t.Cells {
+				t.Cells[i] = Boolean(ok && f.HasFormula(a.Sheet, a.R1+i/t.Cols, a.C1+i%t.Cols))
+			}
+			return Value{Type: TypeArray, Arr: t}
 		}},
 		"NA": fn(0, 0, func(*Context, []Value) Value { return ErrNA }),
-		"ERROR.TYPE": fn(1, 1, func(c *Context, v []Value) Value {
+		"ERROR.TYPE": byValue(1, 1, func(c *Context, v []Value) Value {
 			x := c.scalar(v[0])
 			if x.Type != TypeError {
 				return ErrNA
@@ -230,7 +241,7 @@ func init() {
 // referenced is how N and T read their argument: a range by its first
 // cell, an array value by value.
 func referenced(f func(Value) Value) *function {
-	return fn(1, 1, func(c *Context, v []Value) Value {
+	return byValue(1, 1, func(c *Context, v []Value) Value {
 		x := v[0]
 		switch {
 		case x.Type == TypeArray:

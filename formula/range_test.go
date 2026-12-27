@@ -173,7 +173,11 @@ func check(t *testing.T, b Book, f string) {
 		}
 	}()
 	v, d, n := measure(t, b, f)
-	if d > 10*time.Second || n > 64<<20 {
+	limit := uint64(64 << 20)
+	if strings.HasPrefix(f, "AGGREGATE(") {
+		limit *= 4 // three deviations of 4 million numbers, for the codes of an array
+	}
+	if d > 10*time.Second || n > limit {
 		t.Errorf("%s took %v and %d bytes", f, d, n)
 	}
 	if v.Type == TypeArray && v.Arr.Rows*v.Arr.Cols > max(len(v.Arr.Cells), maxSize) {

@@ -29,15 +29,17 @@ func init() {
 			if v.Type == TypeRange {
 				return Num(float64(v.Refs[0].Sheet + 1))
 			}
-			name, err := c.text(v)
-			if err != nil {
-				return *err
-			}
-			sheets, ok := c.Book.Sheets(name, "")
-			if !ok {
-				return ErrNA
-			}
-			return Num(float64(sheets[0] + 1))
+			return c.mapValues(v, func(v Value) Value {
+				name, err := c.text(v)
+				if err != nil {
+					return *err
+				}
+				sheets, ok := c.Book.Sheets(name, "")
+				if !ok {
+					return ErrNA
+				}
+				return Num(float64(sheets[0] + 1))
+			})
 		}},
 		"SHEETS": {min: 0, max: 1, structural: true, call: func(c *Context, args []Expr) Value {
 			if len(args) == 0 {
@@ -82,22 +84,21 @@ func init() {
 			}
 			return c.scalar(v[0])
 		}),
-		"CELL": {min: 1, max: 2, structural: true, call: func(c *Context, args []Expr) Value {
-			kind, err := c.text(c.Eval(args[0]))
+		"CELL": structural(byValue(1, 2, func(c *Context, v []Value) Value {
+			kind, err := c.text(v[0])
 			if err != nil {
 				return *err
 			}
 			at := Area3{c.Sheet, Area{R1: c.Row, C1: c.Col, R2: c.Row, C2: c.Col}}
-			if len(args) > 1 {
-				v := c.Eval(args[1])
-				if v.Type != TypeRange {
+			if len(v) > 1 {
+				if v[1].Type != TypeRange {
 					return ErrValue
 				}
-				at = v.Refs[0]
+				at = v[1].Refs[0]
 			}
 			return c.cell(strings.ToLower(kind), at)
-		}},
-		"INFO": structural(fn(1, 1, func(c *Context, v []Value) Value {
+		})),
+		"INFO": structural(byValue(1, 1, func(c *Context, v []Value) Value {
 			kind, err := c.text(v[0])
 			if err != nil {
 				return *err
