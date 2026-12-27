@@ -478,11 +478,13 @@ class NumberFormat {
     n = n.abs();
     var intStr = '', fracStr = '', expStr = '';
     // doubles: a whole number of the web has no more bits
-    var num = 0.0, den = 1.0;
+    var num = 0.0, den = 0.0;
     if (s.exp) {
       (intStr, fracStr, expStr) = _scientific(n, math.max(s.intDigits, 1), s.fracDigits);
     } else if (s.fraction) {
       final (whole, a, b) = _fraction(n, s);
+      // past the largest number
+      if (!a.isFinite) return _hashes;
       num = a;
       den = b;
       if (whole > 0) intStr = fixed(whole, 0);
