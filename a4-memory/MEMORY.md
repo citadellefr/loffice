@@ -16,12 +16,13 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m263** (dormante : jamais utile, 0/8) forge exécute un par un les runs lancés depuis le même répertoire : plusieurs jobs run d'une même tâche s'attendent au lieu d'avancer en parallèle. Mieux vaut un seul job qui lance ses parties en parallèle. — _ag1, t76_
 - **m302** Banc Chromium piloté par CDP : un raccourci avec modifiers=2 seul ne fait rien sans accessibilité, il faut envoyer un vrai rawKeyDown/keyUp de Control autour de la touche. — _ag1, t90_
 - **m304** (dormante : jamais utile, 0/8) Quand forge est injoignable, `forge run` exécute en local via systemd-run, qui remplace les `${VAR}` des arguments de la commande par l'environnement du poste (vide) et `$$` par `$` : dans un script passé à `sh -c`, écrire `$VAR` sans accolades (un `-fuzz "^${target}\$"` devient `-fuzz "^$"` et « réussit » sans rien fuzzer). — _ag3, t98_
+- **m333** Sonde du corpus (shared/sonde-corpus_probe_test.go.txt) : forum-mso-en4-134670.xlsx dépasse le délai de 30 s par classeur et manque au passage complet ; le relancer seul avec PROBE_ONLY et PROBE_TIMEOUT=8m. — _ag3, t96_
 
 ### .github/workflows/ci.yml
 - **m308** (dormante : jamais utile, 0/8) CI loffice (setup-go check-latest) : govulncheck v1.1.4 et le fuzz dépendent du dernier patch Go 1.26.x (le 1.26.8 de nixpkgs donne 8 vulnérabilités stdlib atteignables et un faux « context deadline exceeded » en fin de -fuzztime, golang/go#75804, corrigé en 1.26.12). Pour jouer les jobs go, bench et fuzz hors de GitHub, lancer depuis la racine d'une copie de loffice `sh ci-go.sh lint|race|tests|bench|fuzz1|fuzz2` (script du dossier shared du système loffice), qui force GOTOOLCHAIN au dernier patch. — _ag3, t98_
 
 ### dart/
-- **m2** Flutter et Dart ne sont pas dans le PATH de cette machine : préfixer toute commande flutter ou dart, dart format et analyze compris, par `nix shell nixpkgs#flutter -c`. — _orchestra_
+- **m2** (à_revérifier) Flutter et Dart ne sont pas dans le PATH de cette machine : préfixer toute commande flutter ou dart, dart format et analyze compris, par `nix shell nixpkgs#flutter -c`. — _orchestra_
 
 ### dart/analysis_options.yaml
 - **m6** (à_revérifier) dart format ne lit formatter.page_width (200) de dart/analysis_options.yaml qu'après `flutter pub get` (sinon largeur 80, sans message) : formater avec la version de Flutter de la CI (3.47.4, job flutter de .github/workflows/ci.yml) par `cd dart && flutter pub get && dart format lib test`. Relancer ensuite flutter analyze, car à 200 il peut laisser des `if` sans accolades sur plusieurs lignes (curly_braces_in_flow_control_structures). — _ag1, t1_
@@ -31,7 +32,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### dart/lib/src/text/composition.dart
 - **m283** (à_revérifier) trame regroupe l'annulation par l'horloge réelle (moins de 800 ms, session.dart `edit`), sauf pour un accent composé ou une saisie par méthode d'entrée, que les éditeurs docx et pptx de loffice gardent en un seul pas quel que soit le délai (dart/lib/src/text/composition.dart). Pour les autres frappes, le résultat de Ctrl+Z d'un test ou d'un banc navigateur varie donc avec la charge : un test qui veut deux pas doit attendre plus de 800 ms (850 ms dans dart/test/composed_undo_test.dart). — _ag1, t88_
-- **m301** Flutter web avec accessibilité activée : le champ de l'arbre sémantique (SemanticsTextEditingStrategy du moteur 3.47) n'écoute pas les événements de composition, les valeurs reçues ont composing = -1..-1. loffice relit la plage dans la page (page_field_web.dart, Composition.read) ; un test widget le simule avec pageComposing. — _ag1, t90_
+- **m301** (à_revérifier) Flutter web avec accessibilité activée : le champ de l'arbre sémantique (SemanticsTextEditingStrategy du moteur 3.47) n'écoute pas les événements de composition, les valeurs reçues ont composing = -1..-1. loffice relit la plage dans la page (page_field_web.dart, Composition.read) ; un test widget le simule avec pageComposing. — _ag1, t90_
 
 ### dart/lib/src/text/edited_text.dart
 - **m266** (à_revérifier) Flutter web : le moteur choisit son champ de saisie une seule fois (HybridTextEditing.strategy est late final), au premier usage. Si la sémantique est activée après, c'est toujours le TEXTAREA.flt-text-editing qui saisit ; un nœud champ de texte annoncé focalisé lui vole alors le focus et coupe les accents composés. — _ag1, t77_
@@ -80,7 +81,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ## contrat
 
 ### dart/lib/src/text/composition.dart
-- **m303** trame v0.7.0 : une modification annulée dans le même pas (insertion puis suppression avec continues) laisse un pas d'annulation au delta vide ; undo ne l'écarte pas et un Ctrl+Z ne change rien à l'écran. — _ag1, t90_
+- **m303** (à_revérifier) trame v0.7.0 : une modification annulée dans le même pas (insertion puis suppression avec continues) laisse un pas d'annulation au delta vide ; undo ne l'écarte pas et un Ctrl+Z ne change rien à l'écran. — _ag1, t90_
 
 ### formula/budget.go
 - **m262** (à_revérifier) loffice, paquet formula : chaque formule a un budget de cellules (budget.go : maxHeld tenues à la fois, maxMade produites en tout). Une fonction qui crée un tableau doit passer par c.newTable ou c.room ; au-delà, la formule entière rend #NUM!, même sous IFERROR ou COUNT. — _ag1, t76_
