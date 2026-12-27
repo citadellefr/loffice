@@ -480,6 +480,9 @@ func (e *Engine) bind(x Expr, sheet int) Expr {
 	case unaryExpr:
 		x.x = e.bind(x.x, sheet)
 		return x
+	case atExpr:
+		x.x = e.bind(x.x, sheet)
+		return x
 	case percentExpr:
 		x.x = e.bind(x.x, sheet)
 		return x
@@ -1443,11 +1446,11 @@ func (b *engineBook) HasFormula(sheet, row, col int) bool {
 	return ok
 }
 
-// FormulaText is the formula of a cell as written, for FORMULATEXT.
+// FormulaText is the formula of a cell as Excel shows it, for FORMULATEXT.
 func (b *engineBook) FormulaText(sheet, row, col int) (string, bool) {
 	cf, ok := b.formulas[Pos{sheet, row, col}]
 	if !ok {
 		return "", false
 	}
-	return "=" + cf.text, true
+	return "=" + displayed(cf.text, (*Engine)(b).implicitAt(cf)), true
 }

@@ -147,3 +147,63 @@ func TestStoredNewFunctions(t *testing.T) {
 		}
 	}
 }
+
+// TestFormulaTextDisplayed takes its texts and their shown form from the
+// values Excel saved in DynamicArrayFixture and
+// UnionSpillIntersectionOperatorTest.
+func TestFormulaTextDisplayed(t *testing.T) {
+	for _, x := range []struct {
+		f       string
+		dynamic bool
+		want    string
+	}{
+		{"_xlfn._xlws.SORT(_xlfn.ANCHORARRAY(H5),,-1)", true, "SORT(H5#,,-1)"},
+		{`_xlfn.CONCAT("_xlfn.SINGLE(A1) @ #",'_xlfn. #'!A1)`, true, `CONCAT("_xlfn.SINGLE(A1) @ #",'_xlfn. #'!A1)`},
+		{"_xlfn.LET(_xlpm.x,_xlfn.ANCHORARRAY(G5),_xlpm.x)", true, "LET(x,G5#,x)"},
+		{"_xlfn.LAMBDA(_xlpm.f,_xlpm.f(1))", true, "LAMBDA(f,f(1))"},
+		{"_xlfn.SINGLE(($G$7:$G$9)) + _xlfn.SINGLE(($G$7:$G$9))", false, "@($G$7:$G$9) + @($G$7:$G$9)"},
+		{"_xlfn.SINGLE(F74:F76)+G74:G76", true, "@F74:F76+G74:G76"},
+		{"_xlfn.SINGLE(-F5:F7)", true, "@-F5:F7"},
+		{"_xlfn.SINGLE(F5:F7+1)", true, "@(F5:F7+1)"},
+		{"_xlfn.ANCHORARRAY(A42) +_xlfn.ANCHORARRAY( H5)", true, "A42# + H5#"},
+		{"_xlfn.ANCHORARRAY(((H5)))", true, "((H5))#"},
+		{"_xlfn.ANCHORARRAY(OFFSET(G4,1,1))", true, "OFFSET(G4,1,1)#"},
+		{"F5:_xlfn.ANCHORARRAY(INDEX(F5:F14, 3))", true, "F5:INDEX(F5:F14, 3)#"},
+		// ordinary formulas
+		{"$G$7:$G$9", false, "@$G$7:$G$9"},
+		{"F5:F7+1", false, "@F5:F7+1"},
+		{"-F5:F7", false, "-@F5:F7"},
+		{"F74:F76+G74:G76", false, "@F74:F76+@G74:G76"},
+		{"_xlfn.ANCHORARRAY(F4)", false, "@F4#"},
+		{"_xlfn.ANCHORARRAY(F5)%", false, "@F5#%"},
+		{"_xlfn.UNIQUE(G7:G9)", false, "@UNIQUE(G7:G9)"},
+		{"(F25, _xlfn.SINGLE(F26))", false, "(F25, @F26)"},
+		// nothing is crossed, or what Excel shows is not known
+		{"SUM(_xlfn.ANCHORARRAY(H5))", false, "SUM(H5#)"},
+		{"ISREF(_xlfn.ANCHORARRAY(G5))", false, "ISREF(G5#)"},
+		{"SUM(A1:A5)+A1", false, "SUM(A1:A5)+A1"},
+		{"SUMPRODUCT(A1:A5*B1:B5)", false, "SUMPRODUCT(A1:A5*B1:B5)"},
+		{"NOSUCHFUNCTION(A1:A5)", false, "NOSUCHFUNCTION(A1:A5)"},
+		{"(A1:A5)+1", false, "(A1:A5)+1"},
+		{"sum( a1 , 2 )", false, "sum( a1 , 2 )"},
+	} {
+		s, e := newSource()
+		if x.dynamic {
+			s.dynamic(e, "D1", x.f)
+		} else {
+			s.set(e, "D1", "="+x.f)
+		}
+		s.set(e, "E1", "=FORMULATEXT(D1)")
+		if got, want := s.show("E1"), Str("="+x.want).show(); got != want {
+			t.Errorf("%s: %s, want %s", x.f, got, want)
+		}
+	}
+	// TYPE takes a range whole, in an ordinary formula too.
+	s, e := newSource()
+	s.set(e, "A1", "=1")
+	s.set(e, "A2", "=2")
+	s.set(e, "B5", "=TYPE(A1:A2)")
+	if got := s.show("B5"); got != Num(64).show() {
+		t.Errorf("TYPE(A1:A2) = %s, want 64", got)
+	}
+}
