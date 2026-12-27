@@ -29,12 +29,13 @@ func init() {
 			default:
 				keys, results = column(t, 0), column(t, t.Cols-1)
 			}
+			n := len(keys)
 			keys = blankless(keys)
 			find := func(x Value) Value {
 				if x.Type == TypeError {
 					return x
 				}
-				i := approximate(keys, x, 1)
+				i := approximate(keys, n, x, 1)
 				if i < 0 || i >= len(results) {
 					return ErrNA
 				}
@@ -65,6 +66,7 @@ func init() {
 				}
 			}
 			keys := vector(t)
+			n := len(keys)
 			if kind != 0 {
 				keys = blankless(keys)
 			}
@@ -77,9 +79,9 @@ func init() {
 				case kind == 0:
 					i = exact(keys, x, true, false)
 				case kind > 0:
-					i = approximate(keys, x, 1)
+					i = approximate(keys, n, x, 1)
 				default:
-					i = approximate(keys, x, -1)
+					i = approximate(keys, n, x, -1)
 				}
 				if i < 0 {
 					return ErrNA
@@ -521,6 +523,7 @@ func (c *Context) tableLookup(v []Value, across bool) Value {
 	if c.made += len(keys); !c.hold(0) {
 		return ErrNum
 	}
+	n := len(keys)
 	if sorted {
 		keys = blankless(keys)
 	}
@@ -528,14 +531,14 @@ func (c *Context) tableLookup(v []Value, across bool) Value {
 		if x.Type == TypeError {
 			return x
 		}
-		n, err := c.number(col)
+		at, err := c.number(col)
 		if err != nil {
 			return *err
 		}
 		if unsure != nil {
 			return *unsure
 		}
-		k := int(n)
+		k := int(at)
 		if k < 1 {
 			return ErrValue
 		}
@@ -544,7 +547,7 @@ func (c *Context) tableLookup(v []Value, across bool) Value {
 		}
 		var i int
 		if sorted {
-			i = approximate(keys, x, 1)
+			i = approximate(keys, n, x, 1)
 		} else {
 			i = exact(keys, x, true, false)
 		}
@@ -610,24 +613,47 @@ func comparable(key, x Value) bool {
 
 // approximate is the index of the last key no greater than x in keys
 // sorted in ascending order, or with order -1 of the last key no smaller
-// in keys sorted in descending order. Like Excel, it searches by halves.
-func approximate(keys []Value, x Value, order int) int {
-	lo, hi, found := 0, len(keys)-1, -1
+// in keys sorted in descending order. Like Excel, it searches by halves,
+// stepping over the keys of another kind, and stops on a key equal to x:
+// which one it finds in keys which are not sorted depends on all of that.
+// keys may be cut of their trailing blanks, n being how many there were,
+// which the halves are taken of.
+func approximate(keys []Value, n int, x Value, order int) int {
+	// next is the first key of the kind of x from i on.
+	next := func(i int) int {
+		for i < len(keys) && !comparable(keys[i], x) {
+			i++
+		}
+		return i
+	}
+	lo, hi, found := 0, n-1, -1
 	for lo <= hi {
 		mid := (lo + hi) / 2
-		// the nearest key of the right kind, from mid on
-		m := mid
-		for m <= hi && !comparable(keys[m], x) {
-			m++
-		}
-		if m > hi {
+		m := next(mid)
+		if m > hi || m >= len(keys) {
 			hi = mid - 1
 			continue
 		}
-		r := compare(keys[m], x) * order
-		if r <= 0 {
+		switch r := compare(keys[m], x) * order; {
+		case r == 0:
+			// The last of the equal keys which follow, by steps doubled
+			// then halved for their runs to cost little.
+			for step, grow := 1, true; step > 0; {
+				if i := next(m + step); i < len(keys) && compare(keys[i], x) == 0 {
+					m = i
+					if grow {
+						step *= 2
+						continue
+					}
+				} else {
+					grow = false
+				}
+				step /= 2
+			}
+			return m
+		case r < 0:
 			found, lo = m, m+1
-		} else {
+		default:
 			hi = mid - 1
 		}
 	}
@@ -660,9 +686,9 @@ func (c *Context) modes(v []Value, i int) (int, int, *Value) {
 func xfind(keys []Value, x Value, mode, search int) int {
 	switch {
 	case search == 2 && mode != 2:
-		return approximate(keys, x, 1)
+		return approximate(blankless(keys), len(keys), x, 1)
 	case search == -2 && mode != 2:
-		return approximate(keys, x, -1)
+		return approximate(blankless(keys), len(keys), x, -1)
 	case mode == 0 || mode == 2:
 		return exact(keys, x, mode == 2, search < 0)
 	}

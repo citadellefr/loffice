@@ -239,14 +239,15 @@ func byteFunction(name string, min, max int) *function {
 }
 
 // sumOfPairs sums f over the pairs of numbers two arrays hold, leaving
-// out those whose number is missing in one.
+// out those whose number is missing in one, and #DIV/0! when none is left.
 func sumOfPairs(f func(x, y float64) float64) *function {
 	return fn(2, 2, func(c *Context, v []Value) Value {
 		x, y := c.pair(v[0], v[1])
-		if x.Rows != y.Rows || x.Cols != y.Cols {
+		// A column goes with a row of as many cells.
+		if len(x.Cells) != len(y.Cells) {
 			return ErrNA
 		}
-		sum := 0.0
+		sum, pairs := 0.0, 0
 		for i, a := range x.Cells {
 			b := y.Cells[i]
 			if a.Type == TypeError {
@@ -257,7 +258,11 @@ func sumOfPairs(f func(x, y float64) float64) *function {
 			}
 			if a.Type == TypeNumber && b.Type == TypeNumber {
 				sum += f(a.Num, b.Num)
+				pairs++
 			}
+		}
+		if pairs == 0 {
+			return ErrDiv0
 		}
 		return finite(sum)
 	})
