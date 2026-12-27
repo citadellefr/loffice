@@ -7,9 +7,6 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### (général)
 - **m264** (dormante : jamais utile, 0/8) loffice : aucun tag de version ne doit être posé ni publié sans l'accord transmis par sys:main/orchestra. — _orchestra_
 
-### .github/workflows/ci.yml
-- **m310** (dormante : jamais utile, 0/8) CI loffice : le job flutter de .github/workflows/ci.yml fixe flutter-version 3.47.4. Formater avec cette version, et après pub get (sans quoi page_width 200 est ignoré) : `cd dart && flutter pub get && dart format lib test`. — _a4, t99_
-
 ### corpus/
 - **m256** 📌 loffice: compilations, analyses and tests go through the forge machine (human's request, 06/12/2026), launched from the root of the repo or worktree, never from dart/. forge falls back to the poste on its own if it doesn't answer within 5 s. - Go: `forge run --avec corpus/files -- nix shell nixpkgs#go nixpkgs#gcc -c sh -c 'GOWORK=off go vet ./pkg && GOWORK=off go test -race -short ./pkg'`. - `--avec corpus/files` sends the git-ignored corpus. Without it, the corpus tests are skipped ("no corpus"). corpus/ must be a real directory, not a symlink. - Dart: `forge run -- nix shell nixpkgs#flutter -c sh -c 'cd dart && flutter pub get && flutter analyze && flutter test test/x_test.dart'`. The Dart tests read ../testdata. - Limit: 5 GB of RAM per forge job. - Tests stay targeted to the affected packages and run only once (m200). The a4 test guard refuses `go test ./...` even through forge. check: lines follow the same form. — _orchestra_
 
@@ -19,8 +16,6 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m263** (dormante : jamais utile, 0/8) forge exécute un par un les runs lancés depuis le même répertoire : plusieurs jobs run d'une même tâche s'attendent au lieu d'avancer en parallèle. Mieux vaut un seul job qui lance ses parties en parallèle. — _ag1, t76_
 - **m302** Banc Chromium piloté par CDP : un raccourci avec modifiers=2 seul ne fait rien sans accessibilité, il faut envoyer un vrai rawKeyDown/keyUp de Control autour de la touche. — _ag1, t90_
 - **m304** (dormante : jamais utile, 0/8) Quand forge est injoignable, `forge run` exécute en local via systemd-run, qui remplace les `${VAR}` des arguments de la commande par l'environnement du poste (vide) et `$$` par `$` : dans un script passé à `sh -c`, écrire `$VAR` sans accolades (un `-fuzz "^${target}\$"` devient `-fuzz "^$"` et « réussit » sans rien fuzzer). — _ag3, t98_
-- **m315** (dormante : jamais utile, 0/8) loffice : par mcp__a4__run, `forge run --avec corpus/files` échoue (corpus ignoré par git, absent de l'instantané) ; le copier d'abord depuis le worktree : `mkdir -p corpus && cp -r <worktree>/corpus/files corpus/ && forge run --avec corpus/files …`. — _ag2, t85_
-- **m322** La sonde sonde-corpus_probe_test.go.txt appelle NewCalc(tree, …) : pour les liens externes, garder le Document rendu par Open et appeler d.NewCalc(tree, …), sinon les formules liées gardent seulement leur valeur enregistrée. — _ag4, t91_
 
 ### .github/workflows/ci.yml
 - **m308** (dormante : jamais utile, 0/8) CI loffice (setup-go check-latest) : govulncheck v1.1.4 et le fuzz dépendent du dernier patch Go 1.26.x (le 1.26.8 de nixpkgs donne 8 vulnérabilités stdlib atteignables et un faux « context deadline exceeded » en fin de -fuzztime, golang/go#75804, corrigé en 1.26.12). Pour jouer les jobs go, bench et fuzz hors de GitHub, lancer depuis la racine d'une copie de loffice `sh ci-go.sh lint|race|tests|bench|fuzz1|fuzz2` (script du dossier shared du système loffice), qui force GOTOOLCHAIN au dernier patch. — _ag3, t98_
@@ -29,7 +24,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m2** (à_revérifier) Flutter et Dart ne sont pas dans le PATH de cette machine : préfixer toute commande flutter ou dart, dart format et analyze compris, par `nix shell nixpkgs#flutter -c`. — _orchestra_
 
 ### dart/analysis_options.yaml
-- **m6** dart format ne lit formatter.page_width (200) de dart/analysis_options.yaml qu'après `flutter pub get` (il lui faut .dart_tool/package_config.json) ; sans cela le réglage est ignoré silencieusement et la largeur reste 80. À 200, il peut laisser des `if` sans accolades sur plusieurs lignes, que flutter_lints signale (curly_braces_in_flow_control_structures) : relancer flutter analyze après dart format. — _ag1, t1_
+- **m6** dart format ne lit formatter.page_width (200) de dart/analysis_options.yaml qu'après `flutter pub get` (sinon largeur 80, sans message) : formater avec la version de Flutter de la CI (3.47.4, job flutter de .github/workflows/ci.yml) par `cd dart && flutter pub get && dart format lib test`. Relancer ensuite flutter analyze, car à 200 il peut laisser des `if` sans accolades sur plusieurs lignes (curly_braces_in_flow_control_structures). — _ag1, t1_
 
 ### dart/lib/src/excel/editor.dart
 - **m284** (dormante : jamais utile, 0/8) Web xlsx, sémantique activée : un texte injecté sans touche avant que le champ de cellule existe est perdu par le navigateur (rien n'arrive à l'application) ; un clavier à touche morte est juste. Ne pas prendre l'échec d'un robot pour un défaut. — _ag1, t88_
@@ -41,9 +36,6 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### dart/lib/src/text/edited_text.dart
 - **m266** (à_revérifier) Flutter web : le moteur choisit son champ de saisie une seule fois (HybridTextEditing.strategy est late final), au premier usage. Si la sémantique est activée après, c'est toujours le TEXTAREA.flt-text-editing qui saisit ; un nœud champ de texte annoncé focalisé lui vole alors le focus et coupe les accents composés. — _ag1, t77_
 - **m267** (à_revérifier) Flutter web avec sémantique : la frappe va au champ de l'arbre d'accessibilité, donc un éditeur qui dessine son texte lui-même doit l'exposer par EditedTextSemantics (dart/lib/src/text/edited_text.dart), sinon les lettres sont perdues. Un nœud champ de texte sans isEnabled = true est disabled dans le DOM et ne reçoit ni focus ni frappe. — _ag1, t77_
-
-### dart/test
-- **m327** Le hook test_guard d'a4 refuse `flutter test -r expanded test/x.dart` (options avant le fichier) comme un banc complet : mettre le fichier cible juste après `flutter test`. — _ag5, t100_
 
 ### formula/classes.go
 - **m299** (à_revérifier) Engine.Crosses juge le genre du résultat final et les croisements : un agrégat sur un tableau calculé rend false (SUM(SEQUENCE(3)), SUM(T(SEQUENCE(3)))). Pour tester qu'une fonction propage le genre tableau, la mettre au premier niveau de la formule dans TestCrosses. — _ag2, t81_
@@ -74,7 +66,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m324** (à_revérifier) Comparer un recalcul aux valeurs enregistrées d'un classeur : remplacer d'abord les "v" des cellules à formule par une sentinelle (tree.Apply, ot.OpCel), sinon une cellule non recalculée passe pour juste. — _ag1, t92_
 
 ### xlsx/corpus_test.go
-- **m281** loffice : l'instantané de l'outil run (merge_checks lancés par run compris) n'emporte pas corpus/files (ignoré par git), même avec `forge run --avec corpus/files` : les tests du corpus y sont sautés sans échec. Pour les exécuter, commencer cmd par `mkdir -p corpus && cp -r --reflink=auto /home/me/Code/Citadelle/loffice/corpus/files corpus/files` (copie, pas de lien symbolique), puis effacer cette copie à la fin. — _ag3, t89_
+- **m281** loffice : l'instantané de mcp__a4__run (merge_checks lancés par run compris) n'emporte pas corpus/files (ignoré par git), même avec `forge run --avec corpus/files` : les tests du corpus y sont alors sautés sans échec, ou forge échoue. Commencer cmd par `mkdir -p corpus && cp -r --reflink=auto /home/me/Code/Citadelle/loffice/corpus/files corpus/files` (copie, pas de lien symbolique), puis effacer cette copie à la fin. — _ag3, t89_
 
 ### xlsx/fuzz_test.go
 - **m311** (dormante : jamais utile, 0/8) loffice : en 30 s de fuzz sur le poste, les cibles xlsx FuzzOpen/FuzzParts, docx FuzzOpen et pptx FuzzOpen ne font qu'une dizaine d'exécutions (legacy FuzzWorkbook environ 200) : leur « ok » couvre très peu ; un défaut de ces cibles peut être intermittent. — _ag3, t98_
@@ -122,7 +114,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m277** (à_revérifier) Une formule tapée est dynamique ; si son résultat tient dans une cellule, follow.mark (xlsx/calc.go) ne lui écrit cm et fa (fa = sa propre cellule) que lorsque Engine.Crosses dit que la lecture ordinaire pourrait donner autre chose, et les retire sinon : =SUM(IF(A1:A5>2,B1:B5,0)) porte cm, =SUM(A1:A5) et =A1+1 non. Sans cela, la formule changerait de résultat à la réouverture. — _ag2, t79_
 
 ### xlsx/external.go
-- **m320** Liens externes du tableur : utiliser Document.NewCalc (et non la fonction NewCalc) pour que les formules [N]Feuille!A1 lisent le cache de xl/externalLinks. Les feuilles externes ont des identifiants négatifs dans Value/Each/Size ; sans cache, Context.lose() abandonne toute la formule et la cellule garde sa valeur. — _ag4, t91_
+- **m320** (dormante : jamais utile, 0/8) Liens externes du tableur (xlsx/external.go) : les formules [N]Feuille!A1 ne lisent le cache de xl/externalLinks qu'avec Document.NewCalc (sur le Document rendu par Open), pas avec la fonction NewCalc, qu'appelle la sonde shared/sonde-corpus_probe_test.go.txt ; sinon elles gardent seulement leur valeur enregistrée. Les feuilles externes ont des identifiants négatifs dans Value/Each/Size, et sans cache Context.lose() abandonne toute la formule. — _ag4, t91_
 
 ### xlsx/looks.go
 - **m280** Mises en forme conditionnelles (xlsx/looks.go) : la formule d'une règle est de type tableau (OpenOffice « Microsoft Excel File Format » 3.2.4), jamais ordinaire : aucune plage n'y est croisée avec la ligne de la cellule, et d'un tableau seule la première valeur compte, pour toutes les cellules de la règle. — _ag2, t79_
@@ -143,7 +135,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m3** (à_revérifier) Coédition IA dans loffice : l'IA est un participant de la salle du hub (paquet Go agent, en processus via un trame.Conn en mémoire) et passe par le même Check que les humains. Word : suivi des modifications signé de son nom (lots atomiques avec aperçu CriticMarkup). PowerPoint et Excel (sans suivi) : écriture directe mais visible (curseur et nom de l'IA, surlignage temporaire de ce qu'elle vient de modifier). « Annuler les miennes » (UndoMine) ne retire que ses éditions. Le serveur MCP est écrit à la main sans dépendance (http.Handler pour un hôte + cmd/loffice-mcp en stdio). Inspiré de WordCraft, Revise et Adeu ; pourquoi : réutiliser rebase, historique et UI d'acceptation existants. — _orchestra_
 
 ### formula/classes.go
-- **m314** (à_revérifier) Fonctions de l'Utilitaire d'analyse face à une plage directe (exceljet.net/articles/why-some-excel-functions-wont-spill) : #VALUE! (classe 't'), sauf celles marquées d'un astérisque : CUMIPMT, PMT, XIRR, GCD, LCM, MULTINOMIAL ; la liste couvre aussi SERIESSUM, SQRTPI, QUOTIENT, MROUND, FACTDOUBLE, RANDBETWEEN. — _ag3, t86_
+- **m314** (à_revérifier) formula/classes.go : comme Excel (exceljet.net/articles/why-some-excel-functions-wont-spill), les fonctions de l'Utilitaire d'analyse refusent une plage passée directement (classe 't', #VALUE!), sauf PMT, CUMIPMT et XIRR ; GCD, LCM, MULTINOMIAL ('r') et les coefficients de SERIESSUM prennent aussi des plages. SQRTPI, QUOTIENT, MROUND et FACTDOUBLE, pourtant relevées sur cette liste, ne sont pas dans la table au 27/12/2026 (donc pas de #VALUE!). — _ag3, t86_
 
 ## préférence
 
