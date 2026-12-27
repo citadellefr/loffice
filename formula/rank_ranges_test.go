@@ -99,8 +99,11 @@ func TestRanksOfRanges(t *testing.T) {
 		{"ROWS(ROW(1:100))", "100"},
 		{"COLUMNS(COLUMN(A:J))", "10"},
 		// Whole columns and rows stop at the cells the sheet holds.
-		{"ROWS(ROW(A:A))", "9"},
-		{"COLUMNS(COLUMN(1:1))", "8"},
+		{"SUMPRODUCT(ROW(A:A)^0)", "9"},
+		{"SUMPRODUCT(COLUMN(1:1)^0)", "8"},
+		// ROWS and COLUMNS count the reference itself.
+		{"ROWS(ROW(A:A))", "1048576"},
+		{"COLUMNS(COLUMN(1:1))", "16384"},
 		{"SUMPRODUCT((A:A>8)*ROW(A:A))", "3"},
 
 		// A row and a column alone make a reference, 0 or none a whole line.

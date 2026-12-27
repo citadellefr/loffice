@@ -114,7 +114,7 @@ func TestExternalLinkCachedValue(t *testing.T) {
 // Every shape of reference reads the values kept, of any type.
 func TestExternalLinkReferences(t *testing.T) {
 	other := strings.NewReplacer("10.5", "1000", `val="Data"`, `val="Other"`).Replace(externalPrices)
-	d, tree, c := openLinked(t, linkedBook(t, `<row r="1"><c r="A1"><v>1</v></c></row>`, externalPrices, externalDDE, other))
+	_, tree, c := openLinked(t, linkedBook(t, `<row r="1"><c r="A1"><v>1</v></c></row>`, externalPrices, externalDDE, other))
 	for i, x := range []struct{ formula, want string }{
 		{`[1]Data!A2`, "a < b"},
 		{`[1]data!$B$2`, "10.5"},
@@ -161,7 +161,6 @@ func TestExternalLinkReferences(t *testing.T) {
 			t.Errorf("=%s is %q, want %q", x.formula, got, x.want)
 		}
 	}
-	_ = d
 }
 
 // A formula whose source the file keeps no values of keeps its own, once

@@ -2,13 +2,16 @@ package formula
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// The values expected are those Excel saved in the corpus
-// (poi/FormulaEvalTestData_Copy.xlsx, libreoffice/forum-mso-en4-134670.xlsx).
+// The cases rebuild, on a small book, behaviours told from the values Excel
+// saved in the corpus (poi/FormulaEvalTestData_Copy.xlsx,
+// libreoffice/forum-mso-en4-134670.xlsx). Not every formula nor every value
+// expected is in these files: some are written from Excel's rules.
 func TestCorpusLookupAndPairs(t *testing.T) {
 	b := book(map[string]any{
 		// A header row with a blank at its end, then the row searched
@@ -108,5 +111,170 @@ func TestApproximateOnSortedKeys(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The binary searches of XMATCH and XLOOKUP (search_mode 2 and -2) follow
+// match_mode.
+func TestBinarySearchModes(t *testing.T) {
+	// A ascends and C descends, with runs of equal keys and blanks at
+	// their end.
+	cells := map[string]any{}
+	for i, v := range []int{10, 20, 20, 30, 30, 30, 50} {
+		cells["A"+strconv.Itoa(i+1)] = v
+		cells["B"+strconv.Itoa(i+1)] = "a" + strconv.Itoa(i+1)
+	}
+	for i, v := range []int{50, 30, 30, 30, 20, 20, 10} {
+		cells["C"+strconv.Itoa(i+1)] = v
+		cells["D"+strconv.Itoa(i+1)] = "c" + strconv.Itoa(i+1)
+	}
+	b := book(cells)
+	for _, c := range []struct {
+		keys, values, search string
+		x, mode, want        int // want is the position found, 0 for none
+	}{
+		{"A", "B", "2", 20, 0, 3}, {"A", "B", "2", 30, -1, 6}, {"A", "B", "2", 30, 1, 6},
+		{"A", "B", "2", 25, 0, 0}, {"A", "B", "2", 25, -1, 3}, {"A", "B", "2", 25, 1, 4},
+		{"A", "B", "2", 5, 0, 0}, {"A", "B", "2", 5, -1, 0}, {"A", "B", "2", 5, 1, 1},
+		{"A", "B", "2", 60, 0, 0}, {"A", "B", "2", 60, -1, 7}, {"A", "B", "2", 60, 1, 0},
+		{"C", "D", "-2", 20, 0, 6}, {"C", "D", "-2", 30, -1, 4}, {"C", "D", "-2", 30, 1, 4},
+		{"C", "D", "-2", 25, 0, 0}, {"C", "D", "-2", 25, -1, 5}, {"C", "D", "-2", 25, 1, 4},
+		{"C", "D", "-2", 5, 0, 0}, {"C", "D", "-2", 5, -1, 0}, {"C", "D", "-2", 5, 1, 7},
+		{"C", "D", "-2", 60, 0, 0}, {"C", "D", "-2", 60, -1, 1}, {"C", "D", "-2", 60, 1, 0},
+	} {
+		keys, values := c.keys+"1:"+c.keys+"10", c.values+"1:"+c.values+"10"
+		args := strconv.Itoa(c.x) + "," + keys
+		match, lookup := "#N/A", `"none"`
+		if c.want > 0 {
+			match = strconv.Itoa(c.want)
+			prefix := "a"
+			if c.values == "D" {
+				prefix = "c"
+			}
+			lookup = strconv.Quote(prefix + match)
+		}
+		mode := strconv.Itoa(c.mode)
+		for f, want := range map[string]string{
+			"XMATCH(" + args + "," + mode + "," + c.search + ")":                        match,
+			"XLOOKUP(" + args + "," + values + `,"none",` + mode + "," + c.search + ")": lookup,
+		} {
+			if got := eval(t, b, English, f).show(); got != want {
+				t.Errorf("%s = %s, want %s", f, got, want)
+			}
+		}
+	}
+
+	// Sorted keys of every length, as a linear search reads them.
+	// Keys of another kind are not stepped over: texts are above numbers, as
+	// Excel saved for xlookup.xlsx of the corpus (Sheet2!F2).
+	mixed := book(map[string]any{
+		"C1": 9700.0, "C2": "xyz", "C3": "xyz", "C4": 160726.0, "C5": 204100.0, "C6": 510300.0,
+		"B1": 0.1, "B2": 0.22, "B3": 0.24, "B4": 0.32, "B5": 0.35, "B6": 0.37,
+	})
+	for formula, want := range map[string]string{
+		"XLOOKUP(46523,C1:C6,B1:B6,0,1,2)":  "0.22",
+		"XLOOKUP(46523,C1:C6,B1:B6,0,-1,2)": "0.1",
+		"XLOOKUP(46523,C1:C6,B1:B6,0,0,2)":  "0",
+		"XLOOKUP(46523,C1:C6,B1:B6,0,1,1)":  "0.32",
+		"XMATCH(46523,C1:C6,1,2)":           "2",
+		"XMATCH(\"xyz\",C1:C6,0,2)":         "3",
+		"MATCH(46523,C1:C6,1)":              "1",
+		"XMATCH(46523,{510300;9700},1,-2)":  "1",
+	} {
+		if got := eval(t, mixed, English, formula).show(); got != want {
+			t.Errorf("=%s is %s, want %s", formula, got, want)
+		}
+	}
+	r := rand.New(rand.NewPCG(3, 4))
+	for range 3000 {
+		n, order := 1+r.IntN(12), 1-2*r.IntN(2)
+		sorted := make([]int, n)
+		for i := range sorted {
+			sorted[i] = r.IntN(8)
+		}
+		slices.Sort(sorted)
+		if order < 0 {
+			slices.Reverse(sorted)
+		}
+		keys := make([]Value, n+r.IntN(4))
+		for i, v := range sorted {
+			keys[i] = Num(float64(v))
+		}
+		x := r.IntN(10) - 1
+		for _, mode := range []int{0, -1, 1} {
+			equal, smaller, larger := -1, -1, -1
+			for i, v := range sorted {
+				switch {
+				case v == x:
+					equal = i
+				case v < x && (smaller < 0 || v >= sorted[smaller] && (order > 0 || v > sorted[smaller])):
+					smaller = i
+				case v > x && (larger < 0 || v <= sorted[larger] && (order < 0 || v < sorted[larger])):
+					larger = i
+				}
+			}
+			want := equal
+			if want < 0 && mode == -1 {
+				want = smaller
+			}
+			if want < 0 && mode == 1 {
+				want = larger
+			}
+			if got := xfind(keys, Num(float64(x)), mode, 2*order); got != want {
+				t.Fatalf("xfind(%v, %d, %d, %d) = %d, want %d", sorted, x, mode, 2*order, got, want)
+			}
+		}
+	}
+}
+
+func TestReferenceGaps(t *testing.T) {
+	b := book(map[string]any{"A1": 1, "A3": 3, "Data!A1": 5})
+	for _, c := range []struct{ f, want string }{
+		{`ADDRESS(2,3,3,TRUE,"[Book1]Sheet1")`, `"[Book1]Sheet1!$C2"`},
+		{`ADDRESS(1,1,1,TRUE,"[1]Data")`, `"[1]Data!$A$1"`},
+		{`ADDRESS(1,1,1,TRUE,"[Book1]Sheet 1")`, `"'[Book1]Sheet 1'!$A$1"`},
+		{`ADDRESS(1,1,1,TRUE,"[My Book]Sheet1")`, `"'[My Book]Sheet1'!$A$1"`},
+		{`ADDRESS(1,1,1,TRUE,"Sheet 1")`, `"'Sheet 1'!$A$1"`},
+
+		{`ROWS(ROW(A:A))`, "1048576"},
+		{`ROWS(ROW(A1:A1048576))`, "1048576"},
+		{`COLUMNS(COLUMN(1:1))`, "16384"},
+		{`ROWS(ROW(B2:C4))`, "3"},
+		{`COLUMNS(COLUMN(B2:C4))`, "2"},
+		{`ROWS(ROW(Data!A:A))`, "1048576"},
+		{`ROWS(ROW())`, "1"},
+
+		// a lone apostrophe stays in the name of the sheet
+		{`INDIRECT("'Data!A1")`, "#REF!"},
+		{`INDIRECT("'Datax!A1")`, "#REF!"},
+		{`INDIRECT("'Datax!R1C1",FALSE)`, "#REF!"},
+		{`INDIRECT("'Data'!A1")`, "5"},
+
+		{`TEXTBEFORE("abc","-",1,0,1)`, `"abc"`},
+		{`TEXTAFTER("abc","-",1,0,1)`, `""`},
+		{`TEXTBEFORE("abc","-",-1,0,1)`, `""`},
+		{`TEXTAFTER("abc","-",-1,0,1)`, `"abc"`},
+		{`TEXTBEFORE("a-b","-",2,0,TRUE)`, `"a-b"`},
+		{`TEXTAFTER("a-b","-",2,0,1)`, `""`},
+		{`TEXTBEFORE("a-b","-",-2,0,1)`, `""`},
+		{`TEXTAFTER("a-b","-",-2,0,1)`, `"a-b"`},
+		{`TEXTAFTER("a-b","-",1,0,1)`, `"b"`},
+		{`TEXTBEFORE("a-b","-",3,0,1)`, "#N/A"},
+		{`TEXTAFTER("a-b","-",-3,0,1)`, "#N/A"},
+		{`TEXTBEFORE("abc","-",1,0,0)`, "#N/A"},
+		{`TEXTBEFORE("abc","-",2,0,1,"x")`, `"x"`},
+	} {
+		if got := eval(t, b, English, c.f).show(); got != c.want {
+			t.Errorf("%s = %s, want %s", c.f, got, c.want)
+		}
+	}
+
+	// the same once the engine has prepared the formula of a cell
+	s, e := newSource()
+	s.set(e, "A2", 1)
+	p := Pos{0, 1, 2}
+	e.SetDynamic(p, `ROWS(ROW(A:A))&"/"&COLUMNS(COLUMN(2:2))`, nil)
+	if got := results(e.Recalc([]Pos{p})); got != `[B1="1048576/16384"]` {
+		t.Errorf("in a cell: %s", got)
 	}
 }
