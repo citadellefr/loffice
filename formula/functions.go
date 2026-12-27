@@ -268,19 +268,18 @@ func (c *Context) each(args []Expr, f func(v Value, direct bool) bool) {
 func (c *Context) eachOf(v Value, f func(v Value, direct bool) bool) bool {
 	switch v.Type {
 	case TypeRange:
-		ok := true
+		counted := c.reread()
 		for _, a := range v.Refs {
-			c.Book.Cells(a, func(_, _ int, x Value) bool {
-				ok = f(x, false)
-				return ok
-			})
-			if !ok {
+			if !c.readCells(a, counted, func(_, _ int, x Value) bool { return f(x, false) }) {
 				return false
 			}
 		}
 		return true
 	case TypeArray:
 		t := v.Arr
+		if c.over || c.reread() && !c.spend(float64(t.Rows*t.Cols/cellsPerRead)) {
+			return false
+		}
 		for i := range t.Rows {
 			for j := range t.Cols {
 				if !f(t.At(i, j), false) {

@@ -308,11 +308,14 @@ func (c *Context) cumulative(n []float64) (float64, float64, *Value) {
 		return 0, 0, &ErrNum
 	}
 	// A period takes the time of two cells made.
-	if !c.spend(2 * (last - first + 1)) {
+	periods := last - first + 1
+	if !c.spend(2 * periods) {
 		return 0, 0, &ErrNum
 	}
 	var interests, principals float64
-	for p := first; p <= last; p++ {
+	// Past 2^53 a period plus one is the same number: they are counted apart.
+	for n := range int(periods) {
+		p := first + float64(n)
 		i, k, err := interest([]float64{rate, p, nper, pv, 0, due})
 		if err != nil {
 			return 0, 0, err

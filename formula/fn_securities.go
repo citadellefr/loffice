@@ -40,7 +40,8 @@ func init() {
 		}),
 		"ACCRINT": numbersIn(6, 8, func(c *Context, n []float64) Value {
 			issue, first, settle, rate, par := math.Trunc(n[0]), math.Trunc(n[1]), math.Trunc(n[2]), n[3], n[4]
-			if rate <= 0 || par <= 0 || issue >= settle {
+			// accrued walks the coupons from first to each end: all are days.
+			if rate <= 0 || par <= 0 || issue < 0 || first < 0 || issue >= settle || max(first, settle) > 2958465 {
 				return ErrNum
 			}
 			b, err := c.schedule(n[5], at(n, 6))

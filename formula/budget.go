@@ -15,8 +15,8 @@ type budget struct {
 	// made.
 	held, texts, made int
 	// answered is set once a function has computed a result from a series:
-	// see later.
-	answered bool
+	// see later. read is set once one has read a series: see reread.
+	answered, read bool
 }
 
 // maxHeld bounds the cells a formula holds at once, 72 bytes each, 600 MB:
@@ -35,6 +35,14 @@ const (
 	maxMade   = 1 << 26
 	callCells = 32
 )
+
+// cellsPerRead is how many cells read again take the time of one made: a
+// cell of a workbook takes 90 to 200 ns to read the first time and 13 ns from
+// what the engine keeps of the area, against 45 to 110 ns for a cell made. A
+// row an area spans takes an eighth of a cell, the time to pass one where it
+// holds nothing. A formula reads 500 million cells again at most: 7 s from
+// what the engine keeps, a minute or two for areas that all differ.
+const cellsPerRead = 8
 
 // exceed stops the formula being calculated, which becomes #NUM!.
 func (c *Context) exceed() {
@@ -80,6 +88,36 @@ func (c *Context) later() bool {
 	counted := c.answered
 	c.answered = true
 	return counted
+}
+
+// reread tells, as a function starts reading a range or an array, whether to
+// count it: all but the first of the formula, which is never refused, however
+// long.
+func (c *Context) reread() bool {
+	counted := c.read
+	c.read = true
+	return counted
+}
+
+// readCells calls f with the cells of an area until f returns false, and
+// counts the read when counted is set. It tells whether to go on: f did, and
+// the budget allows it.
+func (c *Context) readCells(a Area3, counted bool, f func(row, col int, v Value) bool) bool {
+	if c.over {
+		return false
+	}
+	n, more := 0, true
+	c.Book.Cells(a, func(row, col int, v Value) bool {
+		n++
+		more = f(row, col, v)
+		return more
+	})
+	if counted {
+		rows, _ := c.Book.Size(a.Sheet)
+		n += max(min(a.R2, rows)-a.R1+1, 0) / cellsPerRead
+		more = c.spend(float64(n/cellsPerRead)) && more
+	}
+	return more
 }
 
 // room tells whether the budget allows a function to make an array of n

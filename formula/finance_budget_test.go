@@ -37,6 +37,11 @@ func numbersOnly(v Value, n int) bool {
 	return true
 }
 
+// slowest is the longest a formula of these tests may take on any machine,
+// some nine times what the longest takes on a fast one: the budget, checked by
+// what each formula gives, is what stops them.
+const slowest = time.Minute
+
 // A result for each value, computed from a long series each time, stops the
 // formula rather than the engine.
 func TestLongSeriesOfRanges(t *testing.T) {
@@ -55,16 +60,16 @@ func TestLongSeriesOfRanges(t *testing.T) {
 		"SERIESSUM(SEQUENCE(100000)/1000000,0,1,A1:A100000)",
 		"FVSCHEDULE(SEQUENCE(100000),A1:A100000)",
 		"TRIMMEAN(A1:A100000,SEQUENCE(100000)/200000)",
-		// Each call of a LAMBDA computes a result of its own. The series is
-		// read once here: reading a range at each call is not counted.
+		// Each call of a LAMBDA computes a result of its own, over a series
+		// read again.
 		"LET(s,A1:A10000+0,MAP(SEQUENCE(100000),LAMBDA(r,NPV(r/1000000,s))))",
 	} {
 		v, d, _ := measure(t, b, f)
 		t.Logf("%6.2fs %s = %s", d.Seconds(), f, v.show())
-		if v.show() != "#NUM!" && !numbersOnly(v, 100000) {
-			t.Errorf("%s = %s, want #NUM! or 100000 numbers", f, v.show())
+		if v.show() != "#NUM!" {
+			t.Errorf("%s = %s, want #NUM!", f, v.show())
 		}
-		if d > 10*time.Second {
+		if d > slowest {
 			t.Errorf("%s took %v", f, d)
 		}
 	}
@@ -100,7 +105,7 @@ func TestLongSeriesOfRanges(t *testing.T) {
 		if !numbersOnly(v, tc.n) {
 			t.Errorf("%s = %s, want %d numbers", tc.f, v.show(), tc.n)
 		}
-		if d > 10*time.Second {
+		if d > slowest {
 			t.Errorf("%s took %v", tc.f, d)
 		}
 	}
@@ -134,7 +139,7 @@ func TestLongLoopsOfNumbers(t *testing.T) {
 		if got := v.show(); got != tc.want {
 			t.Errorf("%s = %s, want %s", tc.f, got, tc.want)
 		}
-		if d > 5*time.Second {
+		if d > slowest {
 			t.Errorf("%s took %v", tc.f, d)
 		}
 	}
