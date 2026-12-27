@@ -366,9 +366,7 @@ func init() {
 			case TypeBool:
 				return ErrValue
 			}
-			s := strings.TrimSpace(x.Str)
-			s = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, c.Locale.Currency), c.Locale.Currency))
-			if n, ok := c.parseNumber(s); ok {
+			if n, ok := c.parseNumber(strings.TrimSpace(x.Str)); ok {
 				return Num(n)
 			}
 			return ErrValue

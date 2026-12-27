@@ -89,7 +89,7 @@ var classes = map[string]string{
 
 	"ROW": "r", "COLUMN": "r", "ROWS": "r", "COLUMNS": "r", "AREAS": "r", "SHEET": "r", "SHEETS": "r",
 	"FORMULATEXT": "r", "ISFORMULA": "r", "ISREF": "r", "CELL": "vr", "N": "r", "T": "r",
-	"ISEVEN": "t", "ISODD": "t", "SINGLE": "r", "ANCHORARRAY": "r", "TYPE": "r",
+	"ISEVEN": "t", "ISODD": "t", "SINGLE": "r", "ANCHORARRAY": "r",
 	"CONCAT": "r", "TEXTJOIN": "rvr", "ARRAYTOTEXT": "rv", "TEXTBEFORE": "vrv", "TEXTAFTER": "vrv",
 
 	"LET": "r", "LAMBDA": "r", "ISOMITTED": "r",
@@ -326,6 +326,10 @@ func (r *reading) call(x callExpr, forced bool) (Expr, kind) {
 		if n, ok := x.args[0].(numberExpr); ok && x.name == "AGGREGATE" && i == 3 && len(x.args) == 4 && n >= firstRanked {
 			c = 'v' // k, a single value for these functions
 		}
+		// TYPE takes a value, but reads a spill whole.
+		if x.name == "TYPE" && spilled(a) {
+			c = 'r'
+		}
 		switch c {
 		case 'v', 'V':
 			args[i], given = r.value(a, forced && c == 'v')
@@ -356,6 +360,16 @@ func (r *reading) call(x callExpr, forced bool) (Expr, kind) {
 		return unaryExpr{'@', x}, one
 	}
 	return x, k
+}
+
+// spilled tells whether x is a spill, x# or ANCHORARRAY(x).
+func spilled(x Expr) bool {
+	if at, ok := x.(atExpr); ok {
+		x = at.x
+	}
+	f, _ := x.(callExpr)
+	_, hash := x.(spillExpr)
+	return hash || f.name == "ANCHORARRAY"
 }
 
 // name is the kind of a defined name, of one LET gives or of a table.

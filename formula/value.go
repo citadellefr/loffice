@@ -189,6 +189,19 @@ func number(s string, l *Locale) (float64, bool) {
 	if strings.HasSuffix(s, "%") {
 		percent, s = true, strings.TrimSpace(s[:len(s)-1])
 	}
+	// One currency sign, on either side, after the minus sign if any.
+	sign := ""
+	if s != "" && (s[0] == '-' || s[0] == '+') {
+		sign, s = s[:1], s[1:]
+	}
+	rest, cut := strings.CutPrefix(s, l.Currency)
+	if !cut {
+		rest, cut = strings.CutSuffix(s, l.Currency)
+	}
+	if cut {
+		s = strings.TrimSpace(rest)
+	}
+	s = sign + s
 	for _, g := range l.Groups {
 		s = strings.ReplaceAll(s, g, "")
 	}

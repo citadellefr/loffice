@@ -82,10 +82,11 @@ func (arrayExpr) expr()   {}
 func (missingExpr) expr() {}
 func (boundExpr) expr()   {}
 
-// token is a token that is not a space, knowing whether one came before.
+// token is a token that is not a space, knowing whether one came before,
+// and whether it follows an opening parenthesis.
 type token struct {
 	Token
-	spaced bool
+	spaced, opened bool
 }
 
 type parser struct {
@@ -129,7 +130,8 @@ func parse(f string, marks bool) (Expr, error) {
 			spaced = true
 			continue
 		}
-		p.tokens = append(p.tokens, token{t, spaced})
+		n := len(p.tokens)
+		p.tokens = append(p.tokens, token{t, spaced, n > 0 && p.tokens[n-1].Kind == Open})
 		spaced = false
 	}
 	if len(p.tokens) == 0 {
@@ -365,13 +367,8 @@ func (p *parser) primary() (Expr, error) {
 // mark is x located at its first token t, unless parentheses open just
 // before it: where Excel then shows "@" is not known.
 func (p *parser) mark(t *token, x Expr) Expr {
-	if !p.marks {
+	if !p.marks || t.opened {
 		return x
-	}
-	for i := range p.tokens {
-		if p.tokens[i].Pos == t.Pos && i > 0 && p.tokens[i-1].Kind == Open {
-			return x
-		}
 	}
 	return atExpr{t.Pos, x}
 }
