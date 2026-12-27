@@ -305,9 +305,34 @@ func extreme(f func(a, b float64) float64, a bool) *function {
 
 func mode() *function {
 	return &function{min: 1, max: 255, call: func(c *Context, args []Expr) Value {
-		xs, err := c.numberList(args)
-		if err != nil {
-			return *err
+		// Unlike the others, MODE takes nothing but a number for a
+		// value given alone, be it written or in a single cell.
+		var xs []float64
+		for _, a := range args {
+			if _, ok := a.(missingExpr); ok {
+				xs = append(xs, 0)
+				continue
+			}
+			v := c.Eval(a)
+			if v.Type == TypeRange && singleCell(v) {
+				v = c.deref(v) // blank cells are not walked through
+			}
+			lone := v.Type != TypeArray && v.Type != TypeRange
+			var bad *Value
+			c.eachOf(v, func(x Value, _ bool) bool {
+				switch {
+				case x.Type == TypeNumber:
+					xs = append(xs, x.Num)
+				case x.Type == TypeError:
+					bad = &x
+				case lone:
+					bad = &ErrValue
+				}
+				return bad == nil
+			})
+			if bad != nil {
+				return *bad
+			}
 		}
 		counts := map[float64]int{}
 		best, bestN := 0.0, 0

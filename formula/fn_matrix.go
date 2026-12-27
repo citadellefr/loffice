@@ -227,6 +227,10 @@ func (m *matrix) inverse() (*matrix, bool) {
 // frequency counts the data in the intervals the bins end: the values up
 // to each bin and past the earlier ones, then those past the last.
 func frequency(c *Context, v []Value) Value {
+	// A text or a boolean alone is no data, unlike one of a range or array.
+	if v[0].Type == TypeText || v[0].Type == TypeBool {
+		return ErrValue
+	}
 	data, err := c.numbersIn(v[0])
 	if err != nil {
 		return *err

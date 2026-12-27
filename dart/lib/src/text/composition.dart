@@ -39,8 +39,6 @@ class Composition {
   /// of others only when they move the selection, which [selected] sees.
   void watch(DocSession session) {
     watchPageComposition();
-    dispose();
-    clear();
     _changes = session.changes.listen((edit) {
       if (_unowned != null) clear();
       _unowned = edit;
@@ -55,12 +53,15 @@ class Composition {
     unawaited(_authored?.cancel());
   }
 
-  /// Whether the platform replacing [start] to [end] of [flow], then
+  /// Whether the platform replacing [start] to [end] of [flow] by [put], then
   /// composing [composing], goes on with what it was composing: it takes it
   /// back or replaces it, or composes from the same place.
-  bool continues(String flow, int start, int end, TextRange composing) {
+  bool continues(String flow, int start, int end, String put, TextRange composing) {
     if (_unowned != null || _range.isCollapsed || flow != _flow || start < _range.start || end > _range.end) return false;
-    return composing.isValid && !composing.isCollapsed ? composing.start == _range.start : start < end;
+    if (composing.isValid && !composing.isCollapsed) return composing.start == _range.start;
+    // a page says when it takes back what it composes: not saying so, it erases
+    if (pageSaysComposing && put.isEmpty && !composing.isValid) return false;
+    return start < end;
   }
 
   /// Retains what an edit of the platform left composed. The platform had its

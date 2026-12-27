@@ -1,5 +1,7 @@
 import 'dart:js_interop';
 
+import 'page_composition.dart';
+
 /// Whether a field of the page has its focus: what is typed goes to it.
 bool get pageFieldFocused => const ['INPUT', 'TEXTAREA'].contains(_document.activeElement?.tagName);
 
@@ -11,9 +13,12 @@ bool _engineFieldUsed = false;
 
 /// The text the last input of a field of the page was composing, null when it
 /// was not: the field of the semantics tree does not tell the engine.
-String? get pageComposing => _composing;
-String? _composing, _composition;
+String? get pageComposing => _composition.composing;
+final _composition = PageComposition();
 var _watched = false;
+
+/// Whether what takes back a composition always says what it composes then.
+bool get pageSaysComposing => true;
 
 /// Starts keeping [pageComposing]: to be called before anything is typed.
 void watchPageComposition() {
@@ -21,11 +26,9 @@ void watchPageComposition() {
   _watched = true;
   // the document hears an input before the engine does, on the field itself
   final options = _ListenerOptions(capture: true);
-  void listen(String type, void Function(_Event) heard) => _document.addEventListener(type, heard.toJS, options);
-  listen('compositionstart', (_) => _composition = null);
-  listen('compositionupdate', (e) => _composition = e.data);
-  listen('compositionend', (_) => _composition = null);
-  listen('input', (_) => _composing = _composition);
+  for (final type in PageComposition.events) {
+    _document.addEventListener(type, ((_Event e) => _composition.heard(type, e.data)).toJS, options);
+  }
 }
 
 /// Leaves the focus to the field that has it when the pointer now going down
