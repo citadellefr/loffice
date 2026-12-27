@@ -310,6 +310,8 @@ func TestEval(t *testing.T) {
 		`VALUE("12:30")`:                      "0.5208333333",
 		`VALUE("50%")`:                        "0.5",
 		`VALUE("abc")`:                        "#VALUE!",
+		`VALUE("5 €")`:                        "5",
+		"VALUE(\"5\u00a0€\")":                 "5",
 		`NUMBERVALUE("1.234,5",",",".")`:      "1234.5",
 		`T(1)`:                                `""`,
 		`DATE(2024,1,1)`:                      "45292",
@@ -399,6 +401,12 @@ func TestEval(t *testing.T) {
 		`NOSUCHFUNCTION(1)`:                                               "#UNSUPPORTED",
 	} {
 		if got := eval(t, b, French, f).show(); got != want {
+			t.Errorf("%s = %s, want %s", f, got, want)
+		}
+	}
+	// A currency sign follows the minus sign, and there is but one.
+	for f, want := range map[string]string{`VALUE("-$5")`: "-5", `VALUE("$5$")`: "#VALUE!"} {
+		if got := eval(t, b, English, f).show(); got != want {
 			t.Errorf("%s = %s, want %s", f, got, want)
 		}
 	}
