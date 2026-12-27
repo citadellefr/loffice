@@ -164,7 +164,6 @@ func TestBinarySearchModes(t *testing.T) {
 		}
 	}
 
-	// Sorted keys of every length, as a linear search reads them.
 	// Keys of another kind are not stepped over: texts are above numbers, as
 	// Excel saved for xlookup.xlsx of the corpus (Sheet2!F2).
 	mixed := book(map[string]any{
@@ -185,6 +184,7 @@ func TestBinarySearchModes(t *testing.T) {
 			t.Errorf("=%s is %s, want %s", formula, got, want)
 		}
 	}
+	// Sorted keys of every length, as a linear search reads them.
 	r := rand.New(rand.NewPCG(3, 4))
 	for range 3000 {
 		n, order := 1+r.IntN(12), 1-2*r.IntN(2)
@@ -235,6 +235,8 @@ func TestReferenceGaps(t *testing.T) {
 		{`ADDRESS(1,1,1,TRUE,"[Book1]Sheet 1")`, `"'[Book1]Sheet 1'!$A$1"`},
 		{`ADDRESS(1,1,1,TRUE,"[My Book]Sheet1")`, `"'[My Book]Sheet1'!$A$1"`},
 		{`ADDRESS(1,1,1,TRUE,"Sheet 1")`, `"'Sheet 1'!$A$1"`},
+		// no workbook has an empty name
+		{`ADDRESS(1,1,1,TRUE,"[]Sheet1")`, `"'[]Sheet1'!$A$1"`},
 
 		{`ROWS(ROW(A:A))`, "1048576"},
 		{`ROWS(ROW(A1:A1048576))`, "1048576"},

@@ -61,6 +61,14 @@ void main() {
     }
   });
 
+  test('a percentage past the largest number fills the cell', () {
+    for (final code in ['# ?/?%', '0%']) {
+      for (final n in [1e308, -1e308]) {
+        expect(NumberFormat(code).format(n, NumberLocale.en).text, '#' * 11, reason: '$n with $code');
+      }
+    }
+  });
+
   test('a format with an exponent and a fraction has no denominator', () {
     for (final (code, want) in [('#/#E+0', '0/0E+0'), ('0/16E+0', '0/0E+0')]) {
       expect(NumberFormat(code).format(1.5, NumberLocale.en).text, want, reason: code);

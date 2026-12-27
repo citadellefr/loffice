@@ -497,6 +497,10 @@ func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
 			n /= 1000
 		}
 	}
+	// past the largest number: the grid fills the cell
+	if math.IsInf(n, 0) {
+		return strings.Repeat("#", 11)
+	}
 	neg := n < 0 && signed
 	n = math.Abs(n)
 

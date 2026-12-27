@@ -427,7 +427,7 @@ func address(c *Context, v []Value) func(v []Value) Value {
 			ref := &Ref{Sheet: sheet}
 			// The name of a workbook before that of the sheet is quoted only
 			// if one of the two needs it.
-			if end := strings.IndexByte(sheet, ']'); strings.HasPrefix(sheet, "[") && end > 0 && end+1 < len(sheet) && identLen(sheet[1:end]) == end-1 {
+			if end := strings.IndexByte(sheet, ']'); strings.HasPrefix(sheet, "[") && end > 1 && end+1 < len(sheet) && identLen(sheet[1:end]) == end-1 {
 				ref.Book, ref.Sheet = sheet[1:end], sheet[end+1:]
 			}
 			s = ref.Prefix() + s
