@@ -168,7 +168,8 @@ func init() {
 				return ErrNum
 			}
 			f := 1.0
-			for i := 2.0; i <= math.Trunc(n); i++ {
+			// Past what a number holds, the rest changes nothing.
+			for i := 2.0; i <= math.Trunc(n) && !math.IsInf(f, 1); i++ {
 				f *= i
 			}
 			return Num(f)
@@ -178,7 +179,7 @@ func init() {
 				return ErrNum
 			}
 			f := 1.0
-			for i := math.Trunc(n); i > 1; i -= 2 {
+			for i := math.Trunc(n); i > 1 && !math.IsInf(f, 1); i -= 2 {
 				f *= i
 			}
 			return Num(f)
@@ -203,7 +204,7 @@ func init() {
 				return ErrNum
 			}
 			p := 1.0
-			for i := n - k + 1; i <= n; i++ {
+			for i := n - k + 1; i <= n && !math.IsInf(p, 1); i++ {
 				p *= i
 			}
 			return Num(p)
@@ -563,7 +564,7 @@ func roundTo(f func(float64) float64, mode bool) *function {
 func combin(n, k float64) float64 {
 	k = min(k, n-k)
 	r := 1.0
-	for i := 1.0; i <= k; i++ {
+	for i := 1.0; i <= k && !math.IsInf(r, 1); i++ {
 		r = r * (n - k + i) / i
 	}
 	return math.Round(r)

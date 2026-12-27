@@ -129,6 +129,9 @@ func init() {
 				return *err
 			}
 			byRow := keys.Cols == 1
+			// What is given when nothing is found, calculated once for all
+			// the values looked up.
+			var none *Value
 			find := func(x Value) Value {
 				if x.Type == TypeError {
 					return x
@@ -137,7 +140,11 @@ func init() {
 				if i < 0 {
 					if len(args) > 3 {
 						if _, missing := args[3].(missingExpr); !missing {
-							return c.Eval(args[3])
+							if none == nil {
+								v := c.Eval(args[3])
+								none = &v
+							}
+							return *none
 						}
 					}
 					return ErrNA

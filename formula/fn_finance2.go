@@ -18,6 +18,9 @@ func init() {
 				if rate <= -1 {
 					return ErrNum
 				}
+				if c.later() && !c.spend(float64(len(flows))) {
+					return ErrNum
+				}
 				sum := 0.0
 				for i, f := range flows {
 					sum += f / math.Pow(1+rate, days[i]/365)
@@ -42,7 +45,12 @@ func init() {
 				if guess <= -1 || !signs {
 					return ErrNum
 				}
-				return xirr(flows, days, guess)
+				counted := c.later()
+				return xirr(flows, days, guess, func() bool {
+					// A date falls between two days of a year: the power
+					// takes twice the time of that of NPV.
+					return !counted || c.spend(2*float64(len(flows)))
+				})
 			}
 		}},
 		"MIRR": {min: 3, max: 3, prepare: func(c *Context, v []Value) func(v []Value) Value {
@@ -63,6 +71,9 @@ func init() {
 				if !signs {
 					return ErrDiv0
 				}
+				if c.later() && !c.spend(float64(len(flows))) {
+					return ErrNum
+				}
 				var in, out float64
 				for i, f := range flows {
 					if f > 0 {
@@ -74,7 +85,7 @@ func init() {
 				return Num(math.Pow(-in/out, 1/float64(len(flows)-1)) - 1)
 			}
 		}},
-		"DB": numbers(4, 5, func(n []float64) Value {
+		"DB": numbersIn(4, 5, func(c *Context, n []float64) Value {
 			cost, salvage, life, per := n[0], n[1], math.Trunc(n[2]), math.Trunc(n[3])
 			month := 12.0
 			if len(n) > 4 {
@@ -84,6 +95,9 @@ func init() {
 				return ErrNum
 			}
 			rate := math.Round((1-math.Pow(salvage/cost, 1/life))*1000) / 1000
+			if !c.spend(per) {
+				return ErrNum
+			}
 			total, dep := 0.0, 0.0
 			for p := 1.0; p <= per; p++ {
 				switch {
@@ -98,7 +112,7 @@ func init() {
 			}
 			return Num(dep)
 		}),
-		"VDB": numbers(5, 7, func(n []float64) Value {
+		"VDB": numbersIn(5, 7, func(c *Context, n []float64) Value {
 			cost, salvage, life, start, end := n[0], n[1], n[2], n[3], n[4]
 			factor := 2.0
 			if len(n) > 5 {
@@ -107,17 +121,20 @@ func init() {
 			if cost < 0 || salvage < 0 || life <= 0 || start < 0 || end < start || end > life || factor < 0 {
 				return ErrNum
 			}
+			if !c.spend(math.Ceil(end)) {
+				return ErrNum
+			}
 			return Num(vdb(cost, salvage, life, start, end, factor, at(n, 6) != 0))
 		}),
-		"CUMIPMT": numbers(6, 6, func(n []float64) Value {
-			i, _, err := cumulative(n)
+		"CUMIPMT": numbersIn(6, 6, func(c *Context, n []float64) Value {
+			i, _, err := c.cumulative(n)
 			if err != nil {
 				return *err
 			}
 			return Num(i)
 		}),
-		"CUMPRINC": numbers(6, 6, func(n []float64) Value {
-			_, p, err := cumulative(n)
+		"CUMPRINC": numbersIn(6, 6, func(c *Context, n []float64) Value {
+			_, p, err := c.cumulative(n)
 			if err != nil {
 				return *err
 			}
@@ -143,6 +160,10 @@ func init() {
 				}
 				if bad != nil {
 					return *bad
+				}
+				// A product takes much less than a cell made, as a comparison.
+				if c.later() && !c.spend(float64(len(rates)/cellsPerMade)) {
+					return ErrNum
 				}
 				for _, r := range rates {
 					principal *= 1 + r
@@ -233,9 +254,13 @@ func mixed(flows []float64) bool {
 
 // xirr is the rate that cancels flows paid after days, found by Newton's
 // method as Excel does, in 100 steps at most.
-func xirr(flows, days []float64, guess float64) Value {
+// Each step is computed only while more allows it.
+func xirr(flows, days []float64, guess float64, more func() bool) Value {
 	r := guess
 	for range 100 {
+		if !more() {
+			return ErrNum
+		}
 		var y, d float64
 		for i, f := range flows {
 			t := days[i] / 365
@@ -277,9 +302,13 @@ func vdb(cost, salvage, life, start, end, factor float64, noSwitch bool) float64
 
 // cumulative is the interest and the principal paid between two periods
 // of a loan: rate, periods, present value, first and last period, type.
-func cumulative(n []float64) (float64, float64, *Value) {
+func (c *Context) cumulative(n []float64) (float64, float64, *Value) {
 	rate, nper, pv, first, last, due := n[0], n[1], n[2], math.Trunc(n[3]), math.Trunc(n[4]), n[5]
 	if rate <= 0 || nper <= 0 || pv <= 0 || first < 1 || last < first || last > math.Ceil(nper) || due != 0 && due != 1 {
+		return 0, 0, &ErrNum
+	}
+	// A period takes the time of two cells made.
+	if !c.spend(2 * (last - first + 1)) {
 		return 0, 0, &ErrNum
 	}
 	var interests, principals float64

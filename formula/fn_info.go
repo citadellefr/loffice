@@ -196,6 +196,9 @@ func init() {
 				if bad != nil {
 					return *bad
 				}
+				if c.later() && !c.spend(float64(len(coeffs))) {
+					return ErrNum
+				}
 				sum := 0.0
 				for i, a := range coeffs {
 					sum += a * math.Pow(n[0], n[1]+float64(i)*n[2])
