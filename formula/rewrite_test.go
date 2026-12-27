@@ -198,12 +198,15 @@ func TestFormulaTextDisplayed(t *testing.T) {
 			t.Errorf("%s: %s, want %s", x.f, got, want)
 		}
 	}
-	// TYPE takes a range whole, in an ordinary formula too.
+	// TYPE takes a value, so an ordinary formula crosses a range: the built-in
+	// function tables give it a value-type argument (OpenOffice.org, "86 TYPE
+	// V V"; LibreOffice, xlformula.cxx, ocType { VX }). Only a spill is read
+	// whole.
 	s, e := newSource()
 	s.set(e, "A1", "=1")
 	s.set(e, "A2", "=2")
-	s.set(e, "B5", "=TYPE(A1:A2)")
-	if got := s.show("B5"); got != Num(64).show() {
-		t.Errorf("TYPE(A1:A2) = %s, want 64", got)
+	s.set(e, "B2", "=TYPE(A1:A2)")
+	if got := s.show("B2"); got != Num(1).show() {
+		t.Errorf("TYPE(A1:A2) = %s, want 1", got)
 	}
 }

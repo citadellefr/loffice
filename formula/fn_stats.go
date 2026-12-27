@@ -2,6 +2,7 @@ package formula
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -175,7 +176,10 @@ func init() {
 			if err != nil {
 				return *err
 			}
-			m := sumOf(xs) / float64(max(len(xs), 1))
+			if len(xs) == 0 {
+				return ErrNum
+			}
+			m := sumOf(xs) / float64(len(xs))
 			d := 0.0
 			for _, x := range xs {
 				d += (x - m) * (x - m)
@@ -335,23 +339,30 @@ func mode() *function {
 			}
 		}
 		counts := map[float64]int{}
-		best, bestN := 0.0, 0
+		most := 0
 		for _, x := range xs {
 			counts[x]++
-			if n := counts[x]; n > bestN {
-				best, bestN = x, n
-			}
+			most = max(most, counts[x])
 		}
-		if bestN < 2 {
+		if most < 2 {
 			return ErrNA
 		}
-		return Num(best)
+		// Of the values found most often, the first of the data.
+		return Num(xs[slices.IndexFunc(xs, func(x float64) bool { return counts[x] == most })])
 	}}
 }
 
 func nth(largest bool) *function {
 	return &function{min: 2, max: 2, prepare: func(c *Context, v []Value) func(v []Value) Value {
-		xs, bad := c.numbersIn(v[0])
+		var xs []float64
+		var bad *Value
+		if x := v[0]; x.Type == TypeBool || x.Type == TypeText {
+			// A value given alone is read as a number; in a cell it is not.
+			n, err := c.number(x)
+			xs, bad = []float64{n}, err
+		} else {
+			xs, bad = c.numbersIn(x)
+		}
 		sort.Float64s(xs)
 		return func(v []Value) Value {
 			if bad != nil {

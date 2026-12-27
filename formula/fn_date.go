@@ -70,7 +70,9 @@ func (c *Context) date(y, m, d int) Value {
 	if y < 0 || y > 9999 {
 		return ErrNum
 	}
-	n := Serial(time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC), c.Date1904)
+	// The days are counted from the first of the month, so that they pass
+	// through Excel's 29th of February 1900.
+	n := Serial(time.Date(y, time.Month(m), 1, 0, 0, 0, 0, time.UTC), c.Date1904) + float64(d-1)
 	if n < 0 || n > 2958465 {
 		return ErrNum
 	}

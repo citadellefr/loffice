@@ -299,6 +299,14 @@ func init() {
 				}
 				tables = append(tables, t)
 			}
+			// Single cells are multiplied as values, so a text is #VALUE!.
+			if len(tables) > 1 && tables[0].Rows == 1 && tables[0].Cols == 1 {
+				for _, t := range tables {
+					if t.At(0, 0).Type == TypeText {
+						return ErrValue
+					}
+				}
+			}
 			held := 0
 			for _, t := range tables {
 				held = max(held, t.held())
@@ -504,20 +512,24 @@ func (c *Context) visibleCells(a Area3, skip int) Value {
 }
 
 // roundWith rounds n to d decimal places with f, on the number as Excel
-// shows it, 15 significant digits, so that 2.675 rounds up.
+// shows it, 15 significant digits, so that 2.675 rounds up. n is cut to
+// them before it is scaled, or the product could round its last one twice.
 func roundWith(n float64, d int, f func(float64) float64) float64 {
 	if d > 15 || n == 0 {
 		return n
 	}
 	p := math.Pow(10, float64(d))
-	x, _ := strconv.ParseFloat(strconv.FormatFloat(n*p, 'e', 14, 64), 64)
-	return f(x) / p
+	return f(digits15(digits15(n)*p)) / p
+}
+
+func digits15(n float64) float64 {
+	x, _ := strconv.ParseFloat(strconv.FormatFloat(n, 'e', 14, 64), 64)
+	return x
 }
 
 // multiple is n rounded by f to a multiple of s.
 func multiple(n, s float64, f func(float64) float64) float64 {
-	q, _ := strconv.ParseFloat(strconv.FormatFloat(n/s, 'e', 14, 64), 64)
-	return f(q) * s
+	return f(digits15(n/s)) * s
 }
 
 // roundTo is CEILING.MATH and its kin: to a multiple of the absolute
