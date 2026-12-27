@@ -118,6 +118,13 @@ func (m *matrix) value() Value {
 // matrix reads an array of numbers: #VALUE! when a cell is not a number,
 // the error of a cell that is one.
 func (c *Context) matrix(v Value) (*matrix, *Value) {
+	// A matrix function computes far more than it reads, which is not
+	// counted: a range read again for one counts as made again.
+	if v.Type == TypeRange && len(v.Refs) == 1 {
+		if t := c.cache[c.trim(v.Refs[0])]; t != nil {
+			c.made += len(t.Cells) - len(t.Cells)/cellsPerRead
+		}
+	}
 	t := c.array(v)
 	if len(t.Cells) == 0 {
 		return nil, &ErrValue

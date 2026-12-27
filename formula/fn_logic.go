@@ -194,10 +194,13 @@ func init() {
 			if c.over {
 				return ErrNum
 			}
-			for i := range t.Cells {
-				t.Cells[i] = Boolean(ok && f.HasFormula(a.Sheet, a.R1+i/t.Cols, a.C1+i%t.Cols))
+			// The table read is shared: the answers take another, in its place
+			// in the count.
+			out := &Table{Rows: t.Rows, Cols: t.Cols, Cells: make([]Value, len(t.Cells))}
+			for i := range out.Cells {
+				out.Cells[i] = Boolean(ok && f.HasFormula(a.Sheet, a.R1+i/t.Cols, a.C1+i%t.Cols))
 			}
-			return Value{Type: TypeArray, Arr: t}
+			return Value{Type: TypeArray, Arr: out}
 		}},
 		"NA": fn(0, 0, func(*Context, []Value) Value { return ErrNA }),
 		"ERROR.TYPE": byValue(1, 1, func(c *Context, v []Value) Value {

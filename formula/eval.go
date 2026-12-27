@@ -335,8 +335,19 @@ func (c *Context) trim(a Area3) Area3 {
 // cells its sheet holds. Past maxCells cells, it holds only the rows of the
 // cells its sheet holds and a blank one repeated below them, unless the
 // area is crowded.
+//
+// The table is shared by the reads of the area the formula makes, so that
+// those after the first copy nothing and count as cells read again: its
+// Cells are not to be changed.
 func (c *Context) table(a Area3) *Table {
 	a = c.trim(a)
+	if t := c.cache[a]; t != nil {
+		if !c.spend(float64(len(t.Cells)/cellsPerRead)) || !c.use(len(t.Cells)) {
+			return &Table{Rows: 1, Cols: 1, Cells: []Value{ErrNum}}
+		}
+		return t
+	}
+	key := a
 	rows, cols := a.R2-a.R1+1, a.C2-a.C1+1
 	held := rows
 	if rows*cols > maxCells {
@@ -356,6 +367,11 @@ func (c *Context) table(a Area3) *Table {
 		t.Cells[(row-a.R1)*cols+col-a.C1] = v
 		return true
 	})
+	if c.cache == nil {
+		c.cache = map[Area3]*Table{}
+	}
+	c.cache[key] = t
+	c.cached += len(t.Cells) + keptCells
 	return t
 }
 
