@@ -196,3 +196,37 @@ func TestFormatHostile(t *testing.T) {
 	}
 	t.Log(time.Since(start))
 }
+
+// Numerators past an int64 are written in full, as the Dart does
+// (dart/test/number_format_test.dart has the same cases).
+func TestFractionOfHugeNumbers(t *testing.T) {
+	for _, c := range []struct {
+		n          float64
+		code, want string
+	}{
+		{1e20, "#/16", "1600000000000000000000/16"},
+		{1e20, "#/##", "100000000000000000000/1"},
+		{1e300, "#/16", "16000000000000000840076164083270723979271497297730546478653665848188839327822531132581942001287165824699271101326142050831080371765766889210316674956587311725574195214825212859805283740716609440949903251759532799121297904623482254081194443884482279913268140621120909485409850711555142189847350408642560/16"},
+		{1e300, "#/##", "1000000000000000052504760255204420248704468581108159154915854115511802457988908195786371375080447864043704443832883878176942523235360430575644792184786706982848387200926575803737830233794788090059368953234970799945081119038967640880074652742780142494579258788820056842838115669472196386865459400540160/1"},
+		{-1e20, "#/16", "-1600000000000000000000/16"},
+		// the numerator is past the largest number
+		{1e308, "#/16", "###########"},
+	} {
+		if got := English.Format(c.n, ParseFormat(c.code), false); got != c.want {
+			t.Errorf("%g with %s: got %q, want %q", c.n, c.code, got, c.want)
+		}
+	}
+}
+
+// Excel refuses a format with both an exponent and a fraction: it has no
+// denominator, whichever side writes it.
+func TestFractionWithExponent(t *testing.T) {
+	for _, c := range []struct{ code, want string }{
+		{"#/#E+0", "0/0E+0"},
+		{"0/16E+0", "0/0E+0"},
+	} {
+		if got := English.Format(1.5, ParseFormat(c.code), false); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.code, got, c.want)
+		}
+	}
+}

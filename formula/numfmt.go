@@ -501,13 +501,17 @@ func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
 	n = math.Abs(n)
 
 	var intStr, fracStr, expStr string
-	var num, den int64
+	var num, den float64
 	switch {
 	case s.exp:
 		intStr, fracStr, expStr = scientific(n, max(s.intDigits, 1), s.fracDigits)
 	case s.fraction:
 		var whole float64
 		whole, num, den = fraction(n, s)
+		// past the largest number
+		if math.IsInf(num, 0) {
+			return strings.Repeat("#", 11)
+		}
 		if whole > 0 {
 			intStr = strconv.FormatFloat(whole, 'f', 0, 64)
 		}
@@ -556,7 +560,7 @@ func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
 		switch t.kind {
 		case tokLiteral:
 			if t.part == 'D' {
-				b.WriteString(strconv.FormatInt(den, 10))
+				b.WriteString(strconv.FormatFloat(den, 'f', 0, 64))
 			} else {
 				b.WriteString(t.text)
 			}
@@ -592,9 +596,9 @@ func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
 				case 'e':
 					b.WriteString(expSign + padDigits(strings.TrimPrefix(expStr, "-"), expPH, true))
 				case 'n':
-					b.WriteString(padDigits(strconv.FormatInt(num, 10), s.placeholders('n'), true))
+					b.WriteString(padDigits(strconv.FormatFloat(num, 'f', 0, 64), s.placeholders('n'), true))
 				case 'd':
-					b.WriteString(padDigits(strconv.FormatInt(den, 10), s.placeholders('d'), false))
+					b.WriteString(padDigits(strconv.FormatFloat(den, 'f', 0, 64), s.placeholders('d'), false))
 				}
 			}
 		}
@@ -606,7 +610,7 @@ func (l *Locale) formatNumber(n float64, s *fmtSection, signed bool) string {
 // that are not written, and whether spaces stand for them: all of the
 // fraction of a whole number, or what separates an integer part that
 // writes no digit from the numerator. "?" asks for the spaces.
-func (s *fmtSection) fractionGap(ints []string, num int64) (from, to int, spaces bool) {
+func (s *fmtSection) fractionGap(ints []string, num float64) (from, to int, spaces bool) {
 	if !s.fraction || s.intDigits == 0 {
 		return 0, -1, false
 	}
@@ -756,16 +760,17 @@ func scientific(n float64, intDigits, fracDigits int) (string, string, string) {
 }
 
 // fraction is n as a whole number and a fraction whose denominator has
-// as many digits as the format gives it, or the one it fixes.
-func fraction(n float64, s *fmtSection) (float64, int64, int64) {
+// as many digits as the format gives it, or the one it fixes. All three
+// are floats: without a whole number the numerator can pass an int64.
+func fraction(n float64, s *fmtSection) (float64, float64, float64) {
 	whole := 0.0
 	if s.intDigits > 0 {
 		whole = math.Floor(n)
 		n -= whole
 	}
 	if s.denominator > 0 {
-		d := int64(s.denominator)
-		num := int64(math.Round(n * float64(d)))
+		d := float64(s.denominator)
+		num := math.Round(n * d)
 		if s.intDigits > 0 && num == d {
 			return whole + 1, 0, d
 		}
@@ -779,11 +784,11 @@ func fraction(n float64, s *fmtSection) (float64, int64, int64) {
 	}
 	// Excel reads denominators of 5 digits at most
 	limit := int64(math.Pow(10, float64(min(max(digits, 1), 5)))) - 1
-	bestN, bestD, bestErr := int64(0), int64(1), math.Inf(1)
+	bestN, bestD, bestErr := 0.0, 1.0, math.Inf(1)
 	for d := int64(1); d <= limit; d++ {
-		num := int64(math.Round(n * float64(d)))
-		if e := math.Abs(n - float64(num)/float64(d)); e < bestErr-1e-12 {
-			bestN, bestD, bestErr = num, d, e
+		num := math.Round(n * float64(d))
+		if e := math.Abs(n - num/float64(d)); e < bestErr-1e-12 {
+			bestN, bestD, bestErr = num, float64(d), e
 		}
 	}
 	if s.intDigits > 0 && bestN == bestD {
