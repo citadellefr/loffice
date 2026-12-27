@@ -548,3 +548,16 @@ func TestEngineIteration(t *testing.T) {
 		t.Fatalf("A1 = %v", a)
 	}
 }
+
+// An array formula just written has no value to keep when it reads a
+// workbook that is not known: its cells are #REF!.
+func TestNewArrayFormulaOfUnknownWorkbook(t *testing.T) {
+	s, e := newSource()
+	s.cells[[3]int{0, 1, 3}] = Num(7)
+	e.Set(Pos{0, 1, 1}, "[1]Data!A1:A2*2", &Area{R1: 1, C1: 1, R2: 2, C2: 1})
+	// one the file kept a value of
+	e.Set(Pos{0, 1, 3}, "[1]Data!A1*2", &Area{R1: 1, C1: 3, R2: 1, C2: 3})
+	if got := results(e.Recalc([]Pos{{0, 1, 1}, {0, 1, 3}})); got != "[A1=#REF! A2=#REF!]" {
+		t.Error(got)
+	}
+}

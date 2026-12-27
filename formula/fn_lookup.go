@@ -35,7 +35,7 @@ func init() {
 				if x.Type == TypeError {
 					return x
 				}
-				i := approximate(keys, n, x, 1)
+				i, _ := approximate(keys, n, x, 1, comparable)
 				if i < 0 || i >= len(results) {
 					return ErrNA
 				}
@@ -79,9 +79,9 @@ func init() {
 				case kind == 0:
 					i = exact(keys, x, true, false)
 				case kind > 0:
-					i = approximate(keys, n, x, 1)
+					i, _ = approximate(keys, n, x, 1, comparable)
 				default:
-					i = approximate(keys, n, x, -1)
+					i, _ = approximate(keys, n, x, -1, comparable)
 				}
 				if i < 0 {
 					return ErrNA
@@ -186,24 +186,8 @@ func init() {
 			}
 			return c.places(c.Eval(args[0]), true)
 		}},
-		"ROWS": fn(1, 1, func(c *Context, v []Value) Value {
-			if isRefs(v[0]) {
-				return ErrValue
-			}
-			if v[0].Type == TypeRange {
-				return Num(float64(v[0].Refs[0].R2 - v[0].Refs[0].R1 + 1))
-			}
-			return Num(float64(c.array(v[0]).Rows))
-		}),
-		"COLUMNS": fn(1, 1, func(c *Context, v []Value) Value {
-			if isRefs(v[0]) {
-				return ErrValue
-			}
-			if v[0].Type == TypeRange {
-				return Num(float64(v[0].Refs[0].C2 - v[0].Refs[0].C1 + 1))
-			}
-			return Num(float64(c.array(v[0]).Cols))
-		}),
+		"ROWS":    extent("ROW", false),
+		"COLUMNS": extent("COLUMN", true),
 		"OFFSET": {min: 3, max: 5, volatile: true, call: func(c *Context, args []Expr) Value {
 			v := c.Eval(args[0])
 			if v.Type != TypeRange || len(v.Refs) != 1 {
@@ -440,10 +424,50 @@ func address(c *Context, v []Value) func(v []Value) Value {
 			if err != nil {
 				return *err
 			}
-			s = (&Ref{Sheet: sheet}).Prefix() + s
+			ref := &Ref{Sheet: sheet}
+			// The name of a workbook before that of the sheet is quoted only
+			// if one of the two needs it.
+			if end := strings.IndexByte(sheet, ']'); strings.HasPrefix(sheet, "[") && end > 0 && end+1 < len(sheet) && identLen(sheet[1:end]) == end-1 {
+				ref.Book, ref.Sheet = sheet[1:end], sheet[end+1:]
+			}
+			s = ref.Prefix() + s
 		}
 		return Str(s)
 	}
+}
+
+// extent is ROWS, or with across COLUMNS. numbers, ROW or COLUMN, gives as
+// many numbers as the reference it is given has rows or columns: they are
+// counted from the reference, which the array would cut at the cells in use
+// and hold for nothing.
+func extent(numbers string, across bool) *function {
+	count := fn(1, 1, func(c *Context, v []Value) Value {
+		if isRefs(v[0]) {
+			return ErrValue
+		}
+		if v[0].Type != TypeRange {
+			a := c.array(v[0])
+			if across {
+				return Num(float64(a.Cols))
+			}
+			return Num(float64(a.Rows))
+		}
+		r := v[0].Refs[0]
+		if across {
+			return Num(float64(r.C2 - r.C1 + 1))
+		}
+		return Num(float64(r.R2 - r.R1 + 1))
+	})
+	return &function{min: 1, max: 1, call: func(c *Context, args []Expr) Value {
+		if x, ok := args[0].(callExpr); ok && x.name == numbers && len(x.args) == 1 {
+			v := c.Eval(x.args[0])
+			if v.Type != TypeRange || len(v.Refs) != 1 {
+				v = c.places(v, across)
+			}
+			args = []Expr{valueExpr{v}}
+		}
+		return count.call(c, args)
+	}}
 }
 
 // places is the row numbers of a reference, or its column numbers: one
@@ -554,7 +578,7 @@ func (c *Context) tableLookup(v []Value, across bool) Value {
 		}
 		var i int
 		if sorted {
-			i = approximate(keys, n, x, 1)
+			i, _ = approximate(keys, n, x, 1, comparable)
 		} else {
 			i = exact(keys, x, true, false)
 		}
@@ -608,8 +632,15 @@ func blankless(keys []Value) []Value {
 	return keys
 }
 
+// ordered tells whether a key takes part in the binary search of XMATCH
+// and XLOOKUP, which compares values of every kind as Excel sorts them:
+// numbers are below texts, and texts below booleans.
+func ordered(key, _ Value) bool {
+	return key.Type != TypeBlank && key.Type != TypeError
+}
+
 // comparable tells whether a key is of the kind of the value looked up,
-// the only keys an approximate match considers.
+// the only keys an approximate match of the other functions considers.
 func comparable(key, x Value) bool {
 	switch x.Type {
 	case TypeNumber, TypeBlank:
@@ -621,23 +652,27 @@ func comparable(key, x Value) bool {
 // approximate is the index of the last key no greater than x in keys
 // sorted in ascending order, or with order -1 of the last key no smaller
 // in keys sorted in descending order. Like Excel, it searches by halves,
-// stepping over the keys of another kind, and stops on a key equal to x:
+// stepping over the keys takes refuses, and stops on a key equal to x:
 // which one it finds in keys which are not sorted depends on all of that.
 // keys may be cut of their trailing blanks, n being how many there were,
-// which the halves are taken of.
-func approximate(keys []Value, n int, x Value, order int) int {
-	// next is the first key of the kind of x from i on.
-	next := func(i int) int {
-		for i < len(keys) && !comparable(keys[i], x) {
+// which the halves are taken of. past is the first key beyond x, -1 when
+// there is none or when a key equal to x was found.
+func approximate(keys []Value, n int, x Value, order int, takes func(key, x Value) bool) (at, past int) {
+	// next is the first key taken from i to end, else one past end.
+	next := func(i, end int) int {
+		for i <= end && !takes(keys[i], x) {
 			i++
 		}
 		return i
 	}
+	last := len(keys) - 1
 	lo, hi, found := 0, n-1, -1
+	past = -1
 	for lo <= hi {
 		mid := (lo + hi) / 2
-		m := next(mid)
-		if m > hi || m >= len(keys) {
+		end := min(hi, last)
+		m := next(mid, end)
+		if m > end {
 			hi = mid - 1
 			continue
 		}
@@ -646,7 +681,7 @@ func approximate(keys []Value, n int, x Value, order int) int {
 			// The last of the equal keys which follow, by steps doubled
 			// then halved for their runs to cost little.
 			for step, grow := 1, true; step > 0; {
-				if i := next(m + step); i < len(keys) && compare(keys[i], x) == 0 {
+				if i := next(m+step, last); i <= last && compare(keys[i], x) == 0 {
 					m = i
 					if grow {
 						step *= 2
@@ -657,14 +692,14 @@ func approximate(keys []Value, n int, x Value, order int) int {
 				}
 				step /= 2
 			}
-			return m
+			return m, -1
 		case r < 0:
 			found, lo = m, m+1
 		default:
-			hi = mid - 1
+			past, hi = m, mid-1
 		}
 	}
-	return found
+	return found, past
 }
 
 // modes reads the match and search modes of XMATCH and XLOOKUP, the
@@ -689,13 +724,23 @@ func (c *Context) modes(v []Value, i int) (int, int, *Value) {
 }
 
 // xfind is the search of XMATCH and XLOOKUP: exact, or else the next
-// smaller (-1) or larger (1) key, or with wildcards (2).
+// smaller (-1) or larger (1) key, or with wildcards (2). The search modes 2
+// and -2 search by halves keys sorted in ascending and descending order.
 func xfind(keys []Value, x Value, mode, search int) int {
 	switch {
-	case search == 2 && mode != 2:
-		return approximate(blankless(keys), len(keys), x, 1)
-	case search == -2 && mode != 2:
-		return approximate(blankless(keys), len(keys), x, -1)
+	case (search == 2 || search == -2) && mode != 2:
+		order := search / 2
+		at, past := approximate(blankless(keys), len(keys), x, order, ordered)
+		switch {
+		case at >= 0 && compare(keys[at], x) == 0:
+			return at
+		case mode == 0:
+			return -1
+		case mode*order < 0:
+			// The next smaller key is before x in ascending order only.
+			return at
+		}
+		return past
 	case mode == 0 || mode == 2:
 		return exact(keys, x, mode == 2, search < 0)
 	}

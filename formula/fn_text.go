@@ -483,7 +483,8 @@ func find(search bool) *function {
 
 // around is TEXTBEFORE and TEXTAFTER: the text before or after the n-th
 // delimiter, counted from the end when n is negative. The delimiters are
-// taken together, the other arguments value by value.
+// taken together, the other arguments value by value. With match_end, the
+// end of the text the search goes to counts as one more delimiter.
 func around(before bool) *function {
 	return &function{min: 2, max: 6, prepare: func(c *Context, v []Value) func(v []Value) Value {
 		delims, bad := c.delimiters(v, 1)
@@ -510,10 +511,24 @@ func around(before bool) *function {
 				}
 				fold = m == 1
 			}
+			matchEnd := false
+			if len(v) > 4 && v[4].Type != TypeBlank {
+				m, err := c.number(v[4])
+				if err != nil {
+					return *err
+				}
+				matchEnd = m == 1
+			}
 			if n == 0 || delims == nil {
 				return ErrValue
 			}
 			at := cuts(s, delims, fold)
+			switch {
+			case matchEnd && n > 0:
+				at = append(at, [2]int{len(s), len(s)})
+			case matchEnd:
+				at = slices.Insert(at, 0, [2]int{})
+			}
 			k := int(n)
 			if k < 0 {
 				k = len(at) + k + 1

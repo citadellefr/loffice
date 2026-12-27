@@ -1038,7 +1038,8 @@ func (e *Engine) eval(cf *cellFormula) {
 	c := &Context{Book: (*engineBook)(e), Sheet: p.Sheet, Row: p.Row, Col: p.Col, Locale: e.opt.Locale,
 		Now: e.opt.Now(), Rand: e.opt.Rand, Date1904: e.opt.Date1904}
 	v := c.Eval(cf.expr)
-	if c.lost && !c.over && cf.fresh && e.src.Value(p).Type == TypeBlank {
+	written := cf.fresh || !cf.dynamic && cf.array != nil
+	if c.lost && !c.over && written && e.src.Value(p).Type == TypeBlank {
 		// A formula just written has no value to keep.
 		v = ErrRef
 	}
