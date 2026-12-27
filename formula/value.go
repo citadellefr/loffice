@@ -25,6 +25,11 @@ const (
 	TypeRange
 	// TypeLambda is a function LAMBDA makes, which a cell cannot hold.
 	TypeLambda
+	// TypeRefs is a table of references, what OFFSET and INDIRECT give for
+	// an array of arguments: each cell of Arr is a TypeRange or an error.
+	// The functions of readsRefs take them one by one; to any other, and to
+	// a cell, it is #VALUE! as a whole, as the table is not one of values.
+	TypeRefs
 )
 
 // Value is what a formula computes.

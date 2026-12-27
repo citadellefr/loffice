@@ -4,16 +4,60 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loffice/src/excel/number_format.dart';
 
-void main() {
-  // written by the Go engine: go test ./formula -run FormatVectors -update
-  final vectors = jsonDecode(File('../testdata/formula/formats.json').readAsStringSync()) as List<Object?>;
-
-  test('formats write numbers as the engine does', () {
-    for (final v in vectors.cast<Map<String, Object?>>()) {
-      final locale = v['locale'] == 'fr' ? NumberLocale.fr : NumberLocale.en;
-      final got = NumberFormat(v['code']! as String).format((v['n']! as num).toDouble(), locale).text;
-      expect(got, v['want'], reason: '${v['n']} with ${v['code']}');
+/// The cases of a vector file that are not written as the engine does.
+/// "date1904" picks the calendar; "bool" says n is a boolean, which TEXT
+/// writes as text (the grid writes booleans without their format).
+List<String> wrong(String file) {
+  final out = <String>[];
+  for (final v in (jsonDecode(File('../testdata/formula/$file').readAsStringSync()) as List<Object?>).cast<Map<String, Object?>>()) {
+    final locale = v['locale'] == 'fr' ? NumberLocale.fr : NumberLocale.en;
+    final format = NumberFormat(v['code']! as String);
+    final n = (v['n']! as num).toDouble();
+    try {
+      final got = v['bool'] == true ? format.formatText(n != 0 ? locale.trueText : locale.falseText).text : format.format(n, locale, date1904: v['date1904'] == true).text;
+      if (got != v['want']) out.add('${v['n']} with ${v['code']}: got "$got", want "${v['want']}"');
+    } catch (e) {
+      out.add('${v['n']} with ${v['code']}: $e');
     }
+  }
+  return out;
+}
+
+void main() {
+  // formats.json is written by the Go engine: go test ./formula -run
+  // FormatVectors -update. formats-excel.json holds what Excel writes.
+  for (final file in ['formats.json', 'formats-excel.json']) {
+    test('formats write numbers as the engine does: $file', () => expect(wrong(file), isEmpty));
+  }
+
+  test('malformed and very long codes', () {
+    String long(String s) => s * (32767 ~/ s.length);
+    for (final code in [
+      '\u212a\u212a\u212ageneral', '\u0130\u0130am/pm', '"open', '[open', r'\', '_', '*', 'a/', '/0', '0/', 'E+', '[h].', ';;;;;;', //
+      long('0'), long('?'), '0.${long('#')}', '0.${long('?')}', '# ${long('?')}/${long('?')}', '#${long(' ')}/0', '?/${long('9')}',
+      long('E+'), '0${long('E+0')}', long('/'), long('0/'), long('m '), long('[h]'), long('a/p'), long('@'),
+      'h:mm:ss.${long('0')}', '[s].${long('0')}', long(';'), long(','), '0${long('%')}', long(r'\'),
+    ]) {
+      final f = NumberFormat(code);
+      for (final n in [0.0, -1.0, 0.5, 5e-324, 1234567.891, 1e15, 1e308, -1e308]) {
+        f.format(n, NumberLocale.en);
+        f.format(n, NumberLocale.en, date1904: true);
+      }
+      f.formatText(long('x'));
+    }
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
+  test('many decimals are those of the binary number', () {
+    String write(String code, double n) => NumberFormat(code).format(n, NumberLocale.en).text;
+    expect(write('0.0000000000000000000000000', 0.1), '0.1000000000000000055511151');
+    expect(write('0.000000000000000000000000', 1.5), '1.500000000000000000000000');
+    expect(write('0.000000000000000000000', 1e20), '100000000000000000000.000000000000000000000');
+  });
+
+  test('a date past the year 9999 fills the cell', () {
+    expect(NumberFormat('dd/mm/yyyy').format(2958465, NumberLocale.fr).text, '31/12/9999');
+    expect(NumberFormat('dd/mm/yyyy').format(2958466, NumberLocale.fr).text, '#' * 11);
+    expect(NumberFormat('[h]:mm').format(1e300, NumberLocale.fr).text, '#' * 11);
   });
 
   test('text in the fourth section', () {

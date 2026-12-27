@@ -142,8 +142,11 @@ func TestExternalLinkReferences(t *testing.T) {
 		{`SUM(Linked)`, "60.5"},
 		{`IFERROR([1]Data!C5,"caught")`, "caught"},
 		{`ROWS([1]Data!A1:A3)`, "3"},
+		{`SUBTOTAL(9,[1]Data!B2:B5)`, "60.5"},
+		{`SUMPRODUCT(SUBTOTAL(9,OFFSET([1]Data!B2,{0;1},0)))`, "30.5"},
 		// a workbook that is not open
 		{`INDIRECT("[1]Data!A2")`, "#REF!"},
+		{`SUMPRODUCT(SUBTOTAL(9,INDIRECT({"[1]Data!B2";"[1]Data!B3"})))`, "#REF!"},
 		// written with nothing to keep
 		{`[1]Absent!A1`, "#REF!"},
 		{`[1]Nowhere!A1*2`, "#REF!"},
@@ -178,6 +181,8 @@ func TestExternalLinkKeepsStoredValue(t *testing.T) {
 		`[1]!Rate*Z1`,
 		`[1]Data!Rate*Z1`,
 		`Z1+SHEET([1]Data!A1)`,
+		`Z1+SUMPRODUCT(SUBTOTAL(9,OFFSET([1]Absent!A1,{0;1},0)))`,
+		`Z1+SUMPRODUCT(--ISFORMULA([1]Data!A1:A2))`,
 	}
 	var rows strings.Builder
 	for i, f := range formulas {

@@ -142,7 +142,7 @@ func init() {
 			}
 			return Num(n*(n+1)/((n-1)*(n-2)*(n-3))*sum - 3*(n-1)*(n-1)/((n-2)*(n-3)))
 		}},
-		"TRIMMEAN": fn(2, 2, func(c *Context, v []Value) Value {
+		"TRIMMEAN": byValue(2, 2, func(c *Context, v []Value) Value {
 			xs, err := c.numbersIn(v[0])
 			if err != nil {
 				return *err

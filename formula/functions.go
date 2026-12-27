@@ -30,6 +30,9 @@ func add(fs map[string]*function) {
 		if f.prepare != nil {
 			f.call = func(c *Context, args []Expr) Value {
 				v := c.evalAll(args)
+				if readsRefs[name] && slices.ContainsFunc(v, isRefs) {
+					return c.spreadRefs(name, v, f)
+				}
 				return c.spread(name, v, f.prepare(c, v))
 			}
 		}
@@ -85,7 +88,14 @@ func (c *Context) spread(name string, v []Value, f func(v []Value) Value) Value 
 	var vs []Value
 	alone := true
 	for i, x := range v {
-		switch class(name, i, len(v)) {
+		cl := class(name, i, len(v))
+		if name == "AGGREGATE" && i == 3 && c.ranked(v) && !(isAlone(v[0]) && isAlone(v[1])) {
+			cl = 'v' // else LARGE takes all of them, and sorts once
+		}
+		if isRefs(x) && strings.IndexByte("vVt", cl) >= 0 {
+			return ErrValue // f could take the error as a value: COUNTIF counts errors
+		}
+		switch cl {
 		case 't':
 			if x.Type == TypeRange && !singleCell(x) {
 				return ErrValue
@@ -117,6 +127,91 @@ func (c *Context) spread(name string, v []Value, f func(v []Value) Value) Value 
 		}
 	}
 	return call(vs)
+}
+
+// withOptions makes a function which combines its own arrays give one result
+// for each value of the arguments at, its options, when one is an array.
+func withOptions(name string, f *function, at ...int) *function {
+	call := f.call
+	f.call = func(c *Context, args []Expr) Value {
+		args = slices.Clone(args)
+		var many bool
+		for _, i := range at {
+			if i < len(args) {
+				v := c.Eval(args[i])
+				args[i], many = valueExpr{v}, many || several(v) || isRefs(v)
+			}
+		}
+		if !many {
+			return call(c, args)
+		}
+		v := c.evalAll(args)
+		if v[1].Type == TypeRange && !slices.Contains(at, 1) {
+			// The keys of a lookup, read once for all the options.
+			v[1] = Value{Type: TypeArray, Arr: c.array(v[1])}
+		}
+		return c.spread(name, v, func(v []Value) Value {
+			given := make([]Expr, len(v))
+			for i, x := range v {
+				given[i] = valueExpr{x}
+				if _, missing := args[i].(missingExpr); missing {
+					given[i] = args[i] // the default of XLOOKUP is #N/A, not a blank
+				}
+			}
+			return call(c, given)
+		})
+	}
+	return f
+}
+
+// readsRefs are the functions of byValue which give one result for each
+// reference of a TypeRefs, given where they take a range.
+var readsRefs = map[string]bool{
+	"SUBTOTAL": true, "AGGREGATE": true, "COUNTBLANK": true, "N": true, "T": true,
+	"COUNTIF": true, "COUNTIFS": true, "SUMIF": true, "SUMIFS": true,
+	"AVERAGEIF": true, "AVERAGEIFS": true, "MINIFS": true, "MAXIFS": true,
+}
+
+func isRefs(v Value) bool { return v.Type == TypeRefs }
+
+// spreadRefs is spread for a function of readsRefs given some TypeRefs: it is
+// called for each of their references, combined with its single values.
+func (c *Context) spreadRefs(name string, v []Value, f *function) Value {
+	var at []int
+	var vs []Value
+	for i, x := range v {
+		cl := class(name, i, len(v))
+		if name == "AGGREGATE" && i == 3 && c.ranked(v) {
+			cl = 'v'
+		}
+		switch {
+		case isRefs(x) && cl == 'v':
+			return ErrValue
+		case isRefs(x):
+			x.Type = TypeArray // of references, given as such to the function below
+		case cl == 'v' && !isAlone(x):
+		default:
+			continue
+		}
+		at, vs = append(at, i), append(vs, x)
+	}
+	held := c.held
+	return c.combinePast(vs, func(vs []Value, past bool) Value {
+		if past {
+			return ErrNA
+		}
+		given := slices.Clone(v)
+		for k, i := range at {
+			if given[i] = vs[k]; isRefs(v[i]) && vs[k].Type == TypeError {
+				return vs[k] // OFFSET past the sheet
+			}
+		}
+		// What a reference takes to read is free for the next one.
+		held = max(held, c.held)
+		x := c.write(c.scalar(c.spread(name, given, f.prepare(c, given))))
+		c.held = held
+		return x
+	})
 }
 
 // structural marks a function to calculate again when the sheets change.
@@ -195,7 +290,7 @@ func (c *Context) eachOf(v Value, f func(v Value, direct bool) bool) bool {
 		}
 		return true
 	}
-	return f(v, true)
+	return f(c.deref(v), true)
 }
 
 // numbers calls f with the numbers the arguments hold, as SUM takes them:
