@@ -104,13 +104,15 @@ void main() {
   }
 
   /// The platform replacing [start] to [end] of what it holds by [put], which
-  /// it goes on composing when [composing].
-  Future<void> give(WidgetTester tester, Input input, int start, int end, String put, {bool composing = false}) async {
+  /// it goes on composing when [composing]; [plain] when no composition is
+  /// behind it. A page giving one up says that it composes nothing, there.
+  Future<void> give(WidgetTester tester, Input input, int start, int end, String put, {bool composing = false, bool plain = false}) async {
     final old = held(tester).text;
     final selection = TextSelection.collapsed(offset: start + put.length);
-    final range = composing && input != Input.semantics ? TextRange(start: start, end: start + put.length) : TextRange.empty;
+    final givenUp = pageSaysComposing && put.isEmpty && !plain;
+    final range = (composing || givenUp) && input != Input.semantics ? TextRange(start: start, end: start + put.length) : TextRange.empty;
     // the page says nothing was left composed with an empty text
-    pageComposing = input == Input.semantics && (composing || put.isEmpty) ? put : null;
+    pageComposing = input == Input.semantics && !plain && (composing || put.isEmpty) ? put : null;
     if (input == Input.deltas) {
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
         SystemChannels.textInput.name,
@@ -140,6 +142,10 @@ void main() {
     }
     await settle(tester);
   }
+
+  // as in a page, where the defect of an erasure joined to the accent was
+  setUp(() => pageSaysComposing = true);
+  tearDown(() => pageSaysComposing = false);
 
   for (final (kind, open) in [('docx', docx), ('pptx', pptx)]) {
     for (final input in Input.values) {
@@ -266,16 +272,20 @@ void main() {
           await finish(tester);
         });
 
-        testWidgets('an accent given up leaves no dead key in the history', (tester) async {
-          await open(tester);
-          final (before, typed) = await accent(tester);
-          await compose(tester, '', composing: false);
-          expect(text(), typed);
-          final seen = [await undo(tester), await undo(tester)];
-          expect(seen, everyElement(anyOf(typed, before)));
-          expect(seen.last, before);
-          await finish(tester);
-        });
+        // outside a page, giving it up may say nothing of what is composed
+        for (final (where, inPage) in [('', true), (' outside a page', false)]) {
+          testWidgets('an accent given up$where leaves no dead key in the history', (tester) async {
+            pageSaysComposing = inPage;
+            await open(tester);
+            final (before, typed) = await accent(tester);
+            await compose(tester, '', composing: false);
+            expect(text(), typed);
+            final seen = [await undo(tester), await undo(tester)];
+            expect(seen, everyElement(anyOf(typed, before)));
+            expect(seen.last, before);
+            await finish(tester);
+          });
+        }
 
         testWidgets('erasing the accent later is a step of its own', (tester) async {
           await open(tester);
@@ -285,6 +295,19 @@ void main() {
           await pause(tester);
           await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
           await settle(tester);
+          expect(text(), isNot(done));
+          expect(await undo(tester), done);
+          await finish(tester);
+        });
+
+        testWidgets('erasing the accent through the text input is a step of its own', (tester) async {
+          await open(tester);
+          await accent(tester);
+          await compose(tester, 'ê');
+          final done = text();
+          await pause(tester);
+          final at = held(tester).selection.extentOffset;
+          await give(tester, input, at - 1, at, '', plain: true);
           expect(text(), isNot(done));
           expect(await undo(tester), done);
           await finish(tester);

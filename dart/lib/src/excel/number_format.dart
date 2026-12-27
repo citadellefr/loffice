@@ -82,7 +82,11 @@ class _Section {
   String cond = '';
   double condValue = 0;
   var date = false;
+
+  /// Whether it holds [h], [m] or [s].
+  var elapsed = false;
   var text = false;
+  var hasDigit = false;
   var general = false;
   var percent = 0;
   var scale = 0;
@@ -91,13 +95,11 @@ class _Section {
   var fraction = false;
   var intDigits = 0;
   var fracDigits = 0;
-  var denominator = 0;
+  var denominator = 0.0;
   var secDigits = 0;
   var ampm = false;
 
   bool get lastDigit => tokens.isNotEmpty && tokens.last.kind == _Kind.digit;
-
-  bool get hasDigit => tokens.any((t) => t.kind == _Kind.digit);
 
   bool get lastSeconds {
     for (var i = tokens.length - 1; i >= 0; i--) {
@@ -126,20 +128,22 @@ class NumberFormat {
     final cached = _cache[code];
     if (cached != null) return cached;
     final sections = [for (final s in _split(code).take(4)) _parse(s)];
-    final f = NumberFormat._(
-      sections.isEmpty
-          ? [
-              _Section()
-                ..general = true
-                ..tokens.add(_Token(_Kind.general)),
-            ]
-          : sections,
-    );
+    final f = NumberFormat._(sections.isEmpty ? [_general] : sections);
     if (_cache.length > 512) _cache.clear();
     return _cache[code] = f;
   }
 
   static final _cache = <String, NumberFormat>{};
+
+  static final _general = _Section()
+    ..general = true
+    ..tokens.add(_Token(_Kind.general));
+
+  /// The most decimals of seconds read in a code.
+  static const _maxSecDigits = 9;
+
+  /// The most characters a cell holds.
+  static const _maxText = 32767;
 
   final List<_Section> _sections;
 
@@ -173,7 +177,10 @@ class NumberFormat {
   static _Section _parse(String code) {
     final s = _Section();
     void lit(String t) => s.tokens.add(_Token(_Kind.literal, t));
-    final lower = code.toLowerCase();
+    // compared in place: lowering a whole code can change its length
+    bool starts(String word, int i) => i + word.length <= code.length && code.substring(i, i + word.length).toLowerCase() == word;
+    // the length of the character at i: two units past the BMP
+    int width(int i) => i + 1 < code.length && code.codeUnitAt(i) & 0xFC00 == 0xD800 ? 2 : 1;
     var i = 0;
     while (i < code.length) {
       final c = code[i];
@@ -187,23 +194,25 @@ class NumberFormat {
         lit(code.substring(i + 1, j));
         i = j + 1;
       } else if (c == r'\' && i + 1 < code.length) {
-        lit(code[i + 1]);
-        i += 2;
+        final n = width(i + 1);
+        lit(code.substring(i + 1, i + 1 + n));
+        i += 1 + n;
       } else if (c == '_' && i + 1 < code.length) {
         lit(' ');
-        i += 2;
+        i += 1 + width(i + 1);
       } else if (c == '*' && i + 1 < code.length) {
-        i += 2;
+        i += 1 + width(i + 1);
       } else if (c == '[') {
         final j = code.indexOf(']', i);
         if (j < 0) break;
         _bracket(s, code.substring(i + 1, j), lit);
         i = j + 1;
-      } else if (lower.startsWith('general', i)) {
+      } else if (starts('general', i)) {
         s.general = true;
         s.tokens.add(_Token(_Kind.general));
         i += 7;
       } else if (c == '0' || c == '#' || c == '?') {
+        s.hasDigit = true;
         s.tokens.add(_Token(_Kind.digit, c));
         i++;
       } else if (c == '.') {
@@ -213,7 +222,7 @@ class NumberFormat {
             n++;
           }
           if (n > 0) {
-            s.secDigits = n;
+            s.secDigits = math.min(n, _maxSecDigits);
             s.tokens.add(_Token(_Kind.date, '.${'0' * n}'));
             i += 1 + n;
             continue;
@@ -248,7 +257,8 @@ class NumberFormat {
           j++;
         }
         if (j > i) {
-          s.denominator = int.parse(code.substring(i, j));
+          // capped as the engine reads it
+          s.denominator = math.min(double.parse(code.substring(i, j)), 9223372036854775807.0);
           s.tokens.add(_Token(_Kind.literal, code.substring(i, j), 'D'));
           i = j;
         }
@@ -256,13 +266,14 @@ class NumberFormat {
         s.text = true;
         s.tokens.add(_Token(_Kind.text));
         i++;
-      } else if (lower.startsWith('am/pm', i)) {
+      } else if (starts('am/pm', i)) {
         s.ampm = s.date = true;
         s.tokens.add(_Token(_Kind.date, 'AM/PM'));
         i += 5;
-      } else if (lower.startsWith('a/p', i)) {
+      } else if (starts('a/p', i)) {
         s.ampm = s.date = true;
-        s.tokens.add(_Token(_Kind.date, 'A/P'));
+        // A/P or a/p: written in the case of the code
+        s.tokens.add(_Token(_Kind.date, code.substring(i, i + 3)));
         i += 3;
       } else if ('ymdhse'.contains(lc) && !(lc == 'e' && !s.date)) {
         var j = i;
@@ -273,13 +284,37 @@ class NumberFormat {
         s.tokens.add(_Token(_Kind.date, code.substring(i, j).toLowerCase()));
         i = j;
       } else {
-        final pair = i + 1 < code.length && code.codeUnitAt(i) & 0xFC00 == 0xD800;
-        lit(code.substring(i, i + (pair ? 2 : 1)));
-        i += pair ? 2 : 1;
+        final n = width(i);
+        s.tokens.add(_Token(_Kind.literal, code.substring(i, i + n), c == '/' ? 's' : ''));
+        i += n;
       }
     }
+    _looseFraction(s);
     _parts(s);
     return s;
+  }
+
+  /// Makes a fraction of a section that has literals between the numerator
+  /// and its slash: #\:#=/=#.
+  static void _looseFraction(_Section s) {
+    if (s.fraction || s.date || s.tokens.any((t) => t.kind == _Kind.decimal || t.kind == _Kind.exp)) return;
+    var slash = -1;
+    var digit = false;
+    for (var i = 0; i < s.tokens.length; i++) {
+      final t = s.tokens[i];
+      if (t.kind == _Kind.digit) {
+        if (slash >= 0) {
+          s.tokens[slash] = _Token(_Kind.slash);
+          s.fraction = true;
+          return;
+        }
+        digit = true;
+      } else if (t.part == 's' && digit) {
+        slash = i;
+      } else if (slash >= 0 && t.text.contains(RegExp('[1-9]'))) {
+        return;
+      }
+    }
   }
 
   static void _bracket(_Section s, String b, void Function(String) lit) {
@@ -288,7 +323,7 @@ class NumberFormat {
       final sym = b.substring(1).split('-').first;
       if (sym.isNotEmpty) lit(sym);
     } else if (const ['h', 'hh', 'm', 'mm', 's', 'ss'].contains(lower)) {
-      s.date = true;
+      s.date = s.elapsed = true;
       s.tokens.add(_Token(_Kind.date, '[$lower]'));
     } else if (b.isNotEmpty && '<>='.contains(b[0])) {
       var op = b[0];
@@ -320,7 +355,13 @@ class NumberFormat {
     }
     if (s.fraction) {
       final slash = s.tokens.indexWhere((t) => t.kind == _Kind.slash);
-      for (var i = slash - 1; i >= 0 && s.tokens[i].kind == _Kind.digit; i--) {
+      // the last digits before the slash are the numerator; an integer part
+      // is separated from them by something else
+      var i = slash - 1;
+      while (i >= 0 && s.tokens[i].kind == _Kind.literal) {
+        i--;
+      }
+      for (; i >= 0 && s.tokens[i].kind == _Kind.digit; i--) {
         s.tokens[i].part = 'n';
       }
     }
@@ -332,7 +373,8 @@ class NumberFormat {
       final t = s.tokens[i];
       if (t.kind != _Kind.date || !t.text.startsWith('m') || t.text.length > 2) continue;
       final prev = _near(s, i, -1), next = _near(s, i, 1);
-      if (prev.startsWith('h') || prev.startsWith('[h') || next.startsWith('s') || next.startsWith('[s')) {
+      final afterSeconds = s.elapsed && (prev.startsWith('s') || prev.startsWith('[s'));
+      if (afterSeconds || prev.startsWith('h') || prev.startsWith('[h') || next.startsWith('s') || next.startsWith('[s')) {
         t.text = t.text.toUpperCase();
       }
     }
@@ -355,7 +397,9 @@ class NumberFormat {
       for (final sec in s.take(3)) {
         if (sec.cond.isEmpty && !sec.text) return (sec, false);
       }
-      return (s[0], false);
+      // a number that misses the condition of the only section is written
+      // in General format
+      return (s.length == 1 ? _general : s[0], false);
     }
     if (n < 0 && s.length > 1 && !s[1].text) return (s[1], true);
     if (n == 0 && s.length > 2 && !s[2].text) return (s[2], false);
@@ -386,8 +430,11 @@ class NumberFormat {
       );
     }
     if (s.date) {
-      if (n < 0) return Formatted('#' * 11, s.color);
-      return Formatted(_date(n, s, l, date1904), s.color);
+      if (n >= 0) return Formatted(_date(n, s, l, date1904), s.color);
+      if (!date1904) return Formatted(_hashes, s.color);
+      // the 1904 system writes negative times with a sign
+      final out = _date(-n, s, l, date1904);
+      return Formatted((-n * _unitsPerDay(s)).roundToDouble() != 0 && out != _hashes ? '-$out' : out, s.color);
     }
     return Formatted(_number(n, s, l, _sections.length == 1 || identical(s, _sections.first) && n >= 0), s.color);
   }
@@ -402,82 +449,106 @@ class NumberFormat {
     } else {
       return Formatted(text);
     }
-    return Formatted(
-      [
-        for (final t in s.tokens)
-          if (t.kind == _Kind.text) text else if (t.kind == _Kind.literal) t.text,
-      ].join(),
-      s.color,
-    );
+    final b = StringBuffer();
+    for (final t in s.tokens) {
+      // a text longer than a cell holds is refused: stop building it
+      if (b.length > 3 * _maxText) break;
+      if (t.kind == _Kind.text) b.write(text);
+      if (t.kind == _Kind.literal) b.write(t.text);
+    }
+    return Formatted(b.toString(), s.color);
   }
 
+  /// What a cell shows for a value its format cannot write.
+  static final _hashes = '#' * 11;
+
   String _number(double n, _Section s, NumberLocale l, bool signed) {
-    for (var i = 0; i < s.percent; i++) {
-      n *= 100;
+    // in scientific notation, % does not multiply nor commas divide
+    if (!s.exp) {
+      for (var i = 0; i < s.percent; i++) {
+        n *= 100;
+      }
+      for (var i = 0; i < s.scale; i++) {
+        n /= 1000;
+      }
     }
-    for (var i = 0; i < s.scale; i++) {
-      n /= 1000;
-    }
+    // past the largest number: the grid fills the cell
+    if (!n.isFinite) return _hashes;
     var neg = n < 0 && signed;
     n = n.abs();
     var intStr = '', fracStr = '', expStr = '';
-    var num = 0, den = 1;
+    // doubles: a whole number of the web has no more bits
+    var num = 0.0, den = 1.0;
     if (s.exp) {
       (intStr, fracStr, expStr) = _scientific(n, math.max(s.intDigits, 1), s.fracDigits);
     } else if (s.fraction) {
       final (whole, a, b) = _fraction(n, s);
       num = a;
       den = b;
-      if (whole > 0) intStr = whole.toStringAsFixed(0);
+      if (whole > 0) intStr = fixed(whole, 0);
     } else {
       final r = fixed(roundDigits(n, s.fracDigits, (x) => x.roundToDouble()), s.fracDigits);
       final dot = r.indexOf('.');
       intStr = dot < 0 ? r : r.substring(0, dot);
       fracStr = dot < 0 ? '' : r.substring(dot + 1);
     }
-    intStr = intStr.replaceFirst(RegExp('^0+'), '');
+    // scientific notation writes zero with all its integer digits
+    if (!s.exp) intStr = intStr.replaceFirst(RegExp('^0+'), '');
     if (neg && '$intStr$fracStr'.replaceAll('0', '').isEmpty && num == 0) neg = false;
+    // a fraction of zero writes 0, unless # leaves it to a numerator that
+    // shows it
+    if (s.fraction && intStr.isEmpty && num == 0 && s.intDigits > 0 && (!s.placeholders('n').contains('0') || !s.placeholders('i').endsWith('#'))) {
+      intStr = '0';
+    }
 
     final ints = _integer(s, intStr, l);
+    final (from, to, spaces) = _fractionGap(s, ints, num);
+    final fracPH = s.placeholders('f'), expPH = s.placeholders('e');
+    // decimals before this one are written even when "#" or "?"
+    final significant = fracStr.replaceFirst(RegExp(r'0+$'), '').length;
     final b = StringBuffer();
     if (neg) b.write('-');
     var fi = 0, ii = 0;
+    var expSign = '';
     final done = <String>{};
-    for (final t in s.tokens) {
+    for (var i = 0; i < s.tokens.length; i++) {
+      final t = s.tokens[i];
+      if (i >= from && i <= to) {
+        if (spaces) b.write(' ' * (t.kind == _Kind.literal ? t.text.runes.length : 1));
+        continue;
+      }
       switch (t.kind) {
         case _Kind.literal:
-          b.write(t.part == 'D' ? '$den' : t.text);
+          b.write(t.part == 'D' ? fixed(den, 0) : t.text);
         case _Kind.decimal:
           b.write(l.decimal);
         case _Kind.slash:
-          if (!done.contains('-')) b.write('/');
+          b.write('/');
         case _Kind.exp:
           b.write(t.text[0]);
           if (expStr.startsWith('-')) {
-            b.write('-');
+            expSign = '-';
           } else if (t.text[1] == '+') {
-            b.write('+');
+            expSign = '+';
           }
+          // the sign goes right before the digits of the exponent
+          if (expPH.isEmpty) b.write(expSign);
         case _Kind.digit:
           switch (t.part) {
             case 'i':
               b.write(ints[ii++]);
             case 'f':
-              b.write(_decimal(s, fracStr, fi++));
+              b.write(_decimal(fracPH[fi], fracStr, fi, significant));
+              fi++;
             default:
               if (!done.add(t.part)) continue;
               switch (t.part) {
                 case 'e':
-                  b.write(_pad(expStr.replaceFirst('-', ''), s.placeholders('e'), left: true));
+                  b.write('$expSign${_pad(expStr.replaceFirst('-', ''), expPH, left: true)}');
                 case 'n':
-                  if (num == 0 && intStr.isNotEmpty) {
-                    b.write(' ' * (s.placeholders('n').length + 1 + s.placeholders('d').length));
-                    done.addAll(['d', '-']);
-                    continue;
-                  }
-                  b.write(_pad('$num', s.placeholders('n'), left: true));
+                  b.write(_pad(fixed(num, 0), s.placeholders('n'), left: true));
                 case 'd':
-                  b.write(_pad('$den', s.placeholders('d'), left: false));
+                  b.write(_pad(fixed(den, 0), s.placeholders('d'), left: false));
               }
           }
         default:
@@ -486,6 +557,35 @@ class NumberFormat {
     return b.toString();
   }
 
+  /// The tokens from..to of a fraction with an integer part that are not
+  /// written, and whether spaces stand for them: all of the fraction of a
+  /// whole number, or what separates an integer part that writes no digit
+  /// from the numerator. "?" asks for the spaces.
+  static (int, int, bool) _fractionGap(_Section s, List<String> ints, double num) {
+    if (!s.fraction || s.intDigits == 0) return (0, -1, false);
+    var lastInt = -1, firstNum = -1, lastDen = -1;
+    for (var i = 0; i < s.tokens.length; i++) {
+      final t = s.tokens[i];
+      final digit = t.kind == _Kind.digit;
+      if (digit && t.part == 'i') {
+        lastInt = i;
+      } else if (digit && t.part == 'n' && firstNum < 0) {
+        firstNum = i;
+      } else if (digit && t.part == 'd' || t.part == 'D') {
+        lastDen = i;
+      }
+    }
+    final numPH = s.placeholders('n');
+    final spaces = '${s.placeholders('i')}$numPH'.contains('?');
+    if (num == 0 && !numPH.contains('0')) return (lastInt + 1, lastDen, spaces || s.placeholders('d').contains('?'));
+    if (!ints.any((o) => o.contains(RegExp('[0-9]')))) return (lastInt + 1, firstNum - 1, spaces);
+    return (0, -1, false);
+  }
+
+  /// What each placeholder of the integer part writes: its digit, padding
+  /// for a digit the number does not have, and for the first one the digits
+  /// beyond the placeholders too. Thousands are grouped among what all of
+  /// them write.
   List<String> _integer(_Section s, String digits, NumberLocale l) {
     final ph = s.placeholders('i');
     final k = ph.length;
@@ -503,57 +603,71 @@ class NumberFormat {
       }
     }
     if (!s.thousands) return out;
-    final count = out.fold(0, (n, o) => n + o.trim().length);
+    // the digits and the padding written, counted from the right; a
+    // separator that falls in the padding is a space
+    final count = out.fold(0, (n, o) => n + o.length);
     var seen = 0;
     for (var j = 0; j < k; j++) {
       final b = StringBuffer();
       for (final ch in out[j].split('')) {
         b.write(ch);
-        if (ch == ' ') continue;
         seen++;
         final left = count - seen;
-        if (left > 0 && left % 3 == 0) b.write(l.group);
+        if (left > 0 && left % 3 == 0) b.write(ch == ' ' ? ' ' : l.group);
       }
       out[j] = b.toString();
     }
     return out;
   }
 
-  String _decimal(_Section s, String digits, int i) {
-    final ph = s.placeholders('f');
-    final d = i < digits.length ? digits[i] : '0';
-    if (ph[i] == '0' || digits.substring(math.min(i, digits.length)).replaceAll('0', '').isNotEmpty) return d;
-    return ph[i] == '?' ? ' ' : '';
+  /// What a placeholder of the decimals writes for the i-th: "#" and "?"
+  /// leave out the zeros that end the decimals, "?" as spaces.
+  static String _decimal(String ph, String digits, int i, int significant) {
+    if (ph == '0' || i < significant) return i < digits.length ? digits[i] : '0';
+    return ph == '?' ? ' ' : '';
   }
 
+  /// Pads digits to their placeholders: "0" with zeros, "?" with spaces,
+  /// "#" with nothing. The padding is on the left, except the spaces of a
+  /// denominator ([left] false), which follow it.
   static String _pad(String digits, String ph, {required bool left}) {
-    final pad = StringBuffer();
-    for (var i = digits.length; i < ph.length; i++) {
-      final c = left ? ph[ph.length - 1 - i] : ph[i];
-      if (c == '0') pad.write('0');
-      if (c == '?') pad.write(' ');
+    final before = StringBuffer(), after = StringBuffer();
+    for (var i = 0; i < ph.length - digits.length; i++) {
+      var c = ph[i];
+      var out = before;
+      if (!left) {
+        c = ph[digits.length + i];
+        if (c == '?') out = after;
+      }
+      if (c == '0') out.write('0');
+      if (c == '?') out.write(' ');
     }
-    return left ? '$pad$digits' : '$digits$pad';
+    return '$before$digits$after';
   }
 
   static (String, String, String) _scientific(double n, int intDigits, int fracDigits) {
     if (n == 0) return ('0' * intDigits, '0' * fracDigits, '0');
     var exp = (math.log(n) / math.ln10).floor();
+    // engineering notation: ##0.0E+0 keeps exponents multiple of 3
     if (intDigits > 1) {
       exp -= ((exp % intDigits) + intDigits) % intDigits;
     } else {
       exp -= intDigits - 1;
     }
-    var r = fixed(roundDigits(n / math.pow(10, exp), fracDigits, (x) => x.roundToDouble()), fracDigits);
-    if (double.parse(r) >= math.pow(10, intDigits)) {
+    // 10.0: a power of a whole number overflows
+    String mantissa() => fixed(roundDigits(n / math.pow(10.0, exp), fracDigits, (x) => x.roundToDouble()), fracDigits);
+    var r = mantissa();
+    if (double.parse(r) >= math.pow(10.0, intDigits)) {
       exp += math.max(intDigits, 1);
-      r = fixed(roundDigits(n / math.pow(10, exp), fracDigits, (x) => x.roundToDouble()), fracDigits);
+      r = mantissa();
     }
     final dot = r.indexOf('.');
     return (dot < 0 ? r : r.substring(0, dot), dot < 0 ? '' : r.substring(dot + 1), '$exp');
   }
 
-  static (double, int, int) _fraction(double n, _Section s) {
+  /// [n] as a whole number and a fraction whose denominator has as many
+  /// digits as the format gives it, or the one it fixes.
+  static (double, double, double) _fraction(double n, _Section s) {
     var whole = 0.0;
     if (s.intDigits > 0) {
       whole = n.floorToDouble();
@@ -561,20 +675,21 @@ class NumberFormat {
     }
     if (s.denominator > 0) {
       final d = s.denominator;
-      final num = (n * d).round();
+      final num = (n * d).roundToDouble();
       if (s.intDigits > 0 && num == d) return (whole + 1, 0, d);
       return (whole, num, d);
     }
     final digits = s.placeholders('d').length;
-    final limit = math.pow(10, math.max(digits, 1)).toInt() - 1;
-    var bestN = 0, bestD = 1;
+    // Excel reads denominators of 5 digits at most
+    final limit = math.pow(10, math.min(math.max(digits, 1), 5)).toInt() - 1;
+    var bestN = 0.0, bestD = 1.0;
     var bestErr = double.infinity;
     for (var d = 1; d <= limit; d++) {
-      final num = (n * d).round();
+      final num = (n * d).roundToDouble();
       final e = (n - num / d).abs();
       if (e < bestErr - 1e-12) {
         bestN = num;
-        bestD = d;
+        bestD = d.toDouble();
         bestErr = e;
       }
     }
@@ -582,16 +697,38 @@ class NumberFormat {
     return (whole, bestN, bestD);
   }
 
+  /// How many of the smallest unit of time shown make a day: the second, or
+  /// its decimals.
+  static double _unitsPerDay(_Section s) => 86400 * math.pow(10.0, s.secDigits).toDouble();
+
   String _date(double n, _Section s, NumberLocale l, bool date1904) {
-    final unit = 86400 * math.pow(10, s.secDigits);
-    n = (n * unit).roundToDouble() / unit;
-    final day = civilOf(n, date1904: date1904);
-    final secs = (n - n.floorToDouble()) * 86400;
+    // counted in whole units of the precision shown, so that no float error
+    // drops a second
+    final unit = _unitsPerDay(s);
+    final total = (n * unit).roundToDouble();
+    if (!total.isFinite) return _hashes;
+    final inDay = total.remainder(unit);
+    final days = (total - inDay) / unit;
+    // past 31/12/9999 the grid of Excel fills the cell, where TEXT refuses
+    // the number
+    if (days > (date1904 ? 2957003 : 2958465)) return _hashes;
+    final day = civilOf(days, date1904: date1904);
+    final w = weekdayOf(days, date1904: date1904);
+    final perSec = unit ~/ 86400;
+    final secs = inDay.toInt() ~/ perSec;
     final h = secs ~/ 3600;
-    final mi = (secs ~/ 60) % 60;
+    final mi = secs ~/ 60 % 60;
     final sec = secs % 60;
-    final w = weekdayOf(n, date1904: date1904);
+    // in all, for [h] [m] [s]
+    final hours = (total / (3600.0 * perSec)).floorToDouble();
+    final minutes = (total / (60.0 * perSec)).floorToDouble();
+    final seconds = (total / perSec).floorToDouble();
+    // after [h], h shows the same hours in all; so does s after [s]
+    var allHours = false, allSeconds = false;
     String two(int v) => v.toString().padLeft(2, '0');
+    // a count of hours, minutes or seconds, on two digits when its code has
+    // two letters
+    String count(double v, int width) => fixed(v, 0).padLeft(width > 1 ? 2 : 1, '0');
     final b = StringBuffer();
     for (final t in s.tokens) {
       switch (t.kind) {
@@ -625,34 +762,41 @@ class NumberFormat {
             b.write(l.shortDays[w]);
           } else if (x.startsWith('dddd')) {
             b.write(l.days[w]);
-          } else if (x == 'h' || x.startsWith('hh')) {
+          } else if (x == 'h' || x == 'hh') {
+            if (allHours) {
+              b.write(count(hours, x.length));
+              continue;
+            }
             var hh = h;
             if (s.ampm) {
               hh = h % 12;
               if (hh == 0) hh = 12;
             }
             b.write(x == 'h' ? '$hh' : two(hh));
+          } else if (x.startsWith('hh')) {
+            b.write(two(h));
           } else if (x == 'M') {
             b.write(mi);
           } else if (x.startsWith('MM')) {
             b.write(two(mi));
-          } else if (x == 's') {
-            b.write(sec.floor());
+          } else if (x == 's' || x == 'ss') {
+            b.write(allSeconds ? count(seconds, x.length) : (x == 's' ? '$sec' : two(sec)));
           } else if (x.startsWith('ss')) {
-            b.write(two(sec.floor()));
+            b.write(two(sec));
           } else if (x == '[h]' || x == '[hh]') {
-            b.write((n * 24).floor());
+            allHours = true;
+            b.write(count(hours, x.length - 2));
           } else if (x == '[m]' || x == '[mm]') {
-            b.write((n * 1440).floor());
+            b.write(count(minutes, x.length - 2));
           } else if (x == '[s]' || x == '[ss]') {
-            b.write((n * 86400).floor());
+            allSeconds = true;
+            b.write(count(seconds, x.length - 2));
           } else if (x == 'AM/PM') {
             b.write(h < 12 ? 'AM' : 'PM');
-          } else if (x == 'A/P') {
-            b.write(h < 12 ? 'A' : 'P');
+          } else if (x.toUpperCase() == 'A/P') {
+            b.write(h < 12 ? x[0] : x[2]);
           } else if (x.startsWith('.')) {
-            final d = fixed(sec - sec.floorToDouble(), s.secDigits);
-            b.write('${l.decimal}${d.substring(d.indexOf('.') + 1)}');
+            b.write('${l.decimal}${(inDay.toInt() % perSec).toString().padLeft(s.secDigits, '0')}');
           }
         default:
       }
@@ -700,8 +844,28 @@ String plain(double n) {
 
 /// [n] with [d] decimals, never in exponent notation.
 String fixed(double n, int d) {
-  if (n.abs() < 1e21) return n.toStringAsFixed(d);
-  return plain(n);
+  if (!n.isFinite) return plain(n);
+  if (d <= 20 && n.abs() < 1e21) return n.toStringAsFixed(d);
+  // toStringAsFixed stops there: written from the bits. No number has more
+  // than 1074 decimals.
+  final places = math.min(d, 1074);
+  final bytes = ByteData(8)..setFloat64(0, n.abs());
+  final high = bytes.getUint32(0);
+  final exp = high >> 20;
+  var mantissa = (BigInt.from(high & 0xFFFFF) << 32) | BigInt.from(bytes.getUint32(4));
+  if (exp > 0) mantissa |= BigInt.one << 52;
+  final shift = math.max(exp, 1) - 1075;
+  var units = mantissa * BigInt.from(10).pow(places);
+  if (shift >= 0) {
+    units <<= shift;
+  } else {
+    final rest = units - ((units >> -shift) << -shift), half = BigInt.one << (-shift - 1);
+    units >>= -shift;
+    if (rest > half || rest == half && units.isOdd) units += BigInt.one;
+  }
+  var out = units.toString().padLeft(places + 1, '0');
+  if (d > 0) out = '${out.substring(0, out.length - places)}.${out.substring(out.length - places)}${'0' * (d - places)}';
+  return n.isNegative ? '-$out' : out;
 }
 
 /// [n] rounded by [f] to [d] decimals, on the number as Excel shows it:
@@ -735,7 +899,12 @@ double roundDigits(double n, int d, double Function(double) f) {
 /// The day of the week of a serial number, 0 for Sunday.
 int weekdayOf(double serial, {bool date1904 = false}) {
   var d = serial.floor();
-  if (date1904) d += 1462;
+  if (date1904) {
+    d += 1462;
+  } else if (d < 60) {
+    // before the 29th of February 1900 that Excel counts
+    d--;
+  }
   return ((d - 1) % 7 + 7) % 7;
 }
 
