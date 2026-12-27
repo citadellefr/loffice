@@ -218,8 +218,8 @@ func TestFractionOfHugeNumbers(t *testing.T) {
 	}
 }
 
-// Excel refuses a format with both an exponent and a fraction: it has no
-// denominator, whichever side writes it.
+// Go and Dart write the same text for a format with both an exponent and a
+// fraction.
 func TestFractionWithExponent(t *testing.T) {
 	for _, c := range []struct{ code, want string }{
 		{"#/#E+0", "0/0E+0"},
@@ -227,6 +227,17 @@ func TestFractionWithExponent(t *testing.T) {
 	} {
 		if got := English.Format(1.5, ParseFormat(c.code), false); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.code, got, c.want)
+		}
+	}
+}
+
+// A percentage can be past the largest number when the number is not.
+func TestPercentPastLargestNumber(t *testing.T) {
+	for _, code := range []string{"# ?/?%", "0%"} {
+		for _, n := range []float64{1e308, -1e308} {
+			if got := English.Format(n, ParseFormat(code), false); got != "###########" {
+				t.Errorf("%g with %s: got %q", n, code, got)
+			}
 		}
 	}
 }
