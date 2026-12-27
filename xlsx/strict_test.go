@@ -4,7 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -147,6 +149,71 @@ func TestISODates(t *testing.T) {
 		if s, ok := isoDate(n, false); ok {
 			t.Errorf("isoDate(%v) = %s", n, s)
 		}
+	}
+}
+
+// A time.Duration counted from 1900 ends in 2192.
+func TestFarISODates(t *testing.T) {
+	days := []string{"1904-01-01", "2192-04-10", "2192-04-11", "2196-04-12", "2300-01-01", "9999-12-31"}
+	for y := 1905; y < 10000; y += 7 {
+		days = append(days, fmt.Sprintf("%d-03-01", y))
+	}
+	times := []string{"", "T00:00:00.001", "T06:00:00", "T12:34:56.789", "T23:59:59.999"}
+	for _, date1904 := range []bool{false, true} {
+		all := days
+		if !date1904 {
+			all = append([]string{"1900-01-01", "1900-02-28", "1900-03-01"}, days...)
+		}
+		for _, day := range all {
+			for _, clock := range times {
+				iso := day + clock
+				n, ok := isoSerial(iso, date1904)
+				if !ok {
+					t.Fatalf("isoSerial(%s, %v) failed", iso, date1904)
+				}
+				if s, ok := isoDate(n, date1904); !ok || s != iso {
+					t.Fatalf("isoDate(%v, %v) = %q, %v, want %s", n, date1904, s, ok, iso)
+				}
+			}
+		}
+	}
+}
+
+func TestRefusedISODates(t *testing.T) {
+	// The last one rounds up to the year 10000. In the 1904 calendar, a
+	// time alone and 60 are dates like any other.
+	for date1904, serials := range map[bool][]float64{
+		false: {0, 0.75, 60, 60.5, -1, 2958466, math.Nextafter(2958466, 0), 1e7},
+		true:  {-1, -0.25, 2957004, math.Nextafter(2957004, 0), 2958465, 1e7},
+	} {
+		for _, n := range serials {
+			if s, ok := isoDate(n, date1904); ok {
+				t.Errorf("isoDate(%v, %v) = %s", n, date1904, s)
+			}
+		}
+	}
+}
+
+func TestStrictFarDate(t *testing.T) {
+	d, tree, _ := openFile(t, "strict.xlsx")
+	n, _ := isoSerial("2300-01-01", false)
+	apply(t, d, tree, ot.Edit{{Op: ot.OpCel, ID: "S1", Cells: []ot.Cell{
+		cell(1, 1, fmt.Sprintf(`{"s":"x1","v":%v}`, n)),
+	}}})
+	saved, err := d.Save(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet := string(rawParts(t, saved)["xl/worksheets/sheet1.xml"])
+	if c := `<c r="A1" s="1" t="d"><v>2300-01-01</v></c>`; !strings.Contains(sheet, c) {
+		t.Errorf("no %s in\n%s", c, sheet)
+	}
+	_, again, err := Open(saved, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sameTree(tree, again); err != nil {
+		t.Fatal(err)
 	}
 }
 

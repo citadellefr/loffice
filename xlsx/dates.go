@@ -47,7 +47,9 @@ func isoDate(serial float64, date1904 bool) (string, bool) {
 	if n < 0 || n >= 2958466 {
 		return "", false
 	}
-	t := epoch.Add(time.Duration(math.Round(n*86400e3)) * time.Millisecond)
+	// Whole days go by the calendar: a time.Duration ends in 2192.
+	ms := int64(math.Round(n * 86400e3))
+	t := epoch.AddDate(0, 0, int(ms/86400e3)).Add(time.Duration(ms%86400e3) * time.Millisecond)
 	layout := "2006-01-02T15:04:05.999"
 	if t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 && t.Nanosecond() == 0 {
 		layout = "2006-01-02"
