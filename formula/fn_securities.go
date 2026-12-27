@@ -20,6 +20,7 @@ func init() {
 			if err != nil {
 				return *err
 			}
+			b.counted = c.later()
 			return Num(b.price(rate, yld, redemption))
 		}),
 		"YIELD": numbersIn(6, 7, func(c *Context, n []float64) Value {
@@ -30,6 +31,7 @@ func init() {
 			if price <= 0 {
 				return ErrNum
 			}
+			b.counted = c.later()
 			return b.yield(rate, price, redemption)
 		}),
 		"DURATION": numbersIn(5, 6, func(c *Context, n []float64) Value {
@@ -52,6 +54,7 @@ func init() {
 			if len(n) > 7 && n[7] == 0 && settle > first {
 				start = first
 			}
+			b.counted = c.later()
 			return Num(par * rate / n[5] * b.accrued(first, start, settle))
 		}),
 		"ACCRINTM": numbersIn(3, 5, func(c *Context, n []float64) Value {
@@ -133,6 +136,19 @@ type bond struct {
 	basis            int
 	previous, next   float64
 	coupons          float64
+	// counted is set when the sums over the coupons count in the budget:
+	// see later.
+	counted bool
+}
+
+// periodCost is what a period of accrued interest costs, in terms of a sum
+// over the coupons: 320 ns against 100 ns, a cell made taking 45 to 110 ns.
+const periodCost = 4
+
+// pay counts n cells of work over the coupons, telling whether the budget
+// allows it.
+func (b *bond) pay(n float64) bool {
+	return !b.counted || b.c.spend(n)
 }
 
 // schedule is a bond paid every so often and counted as the basis says,
@@ -157,10 +173,7 @@ func (c *Context) bondOf(settle, maturity, frequency, basis float64) (*bond, *Va
 		return nil, &ErrNum
 	}
 	b.settle, b.maturity = settle, maturity
-	k := 1.0
-	for b.shifted(maturity, -k) > settle {
-		k++
-	}
+	k := max(1, -b.periodsTo(maturity, settle))
 	b.previous, b.next, b.coupons = b.shifted(maturity, -k), b.shifted(maturity, -k+1), k
 	return b, nil
 }
@@ -176,6 +189,27 @@ func (b *bond) shifted(day, periods float64) float64 {
 		d.d = last
 	}
 	return Serial(time.Date(y, time.Month(m), min(d.d, last), 0, 0, 0, 0, time.UTC), b.c.Date1904)
+}
+
+// periodsTo is the most coupon periods after anchor, negative before it,
+// that do not pass day. They are found from the months between the two:
+// shifted by one more or one less, a day falls in another month.
+func (b *bond) periodsTo(anchor, day float64) float64 {
+	k := math.Floor(float64(b.month(day)-b.month(anchor)) * b.frequency / 12)
+	if b.shifted(anchor, k) > day {
+		k--
+	}
+	return k
+}
+
+// month numbers the month a day is in. The day 0 of 1900, which is written
+// in January, comes before it, and so do the days shifted from it.
+func (b *bond) month(day float64) int {
+	d := dayOf(day, b.c.Date1904)
+	if d.d == 0 {
+		d.m--
+	}
+	return d.y*12 + d.m
 }
 
 // count is the days between two days, counted as the basis says.
@@ -209,12 +243,9 @@ func (b *bond) daysToNext() float64 {
 // accrued is the coupon periods of interest earned from start to the
 // settlement, the periods counted from the day the first coupon is paid.
 func (b *bond) accrued(first, start, settle float64) float64 {
-	k := 0.0
-	for b.shifted(first, k) > start {
-		k--
-	}
-	for b.shifted(first, k+1) <= start {
-		k++
+	k := b.periodsTo(first, start)
+	if !b.pay(periodCost * (b.periodsTo(first, settle) - k + 1)) {
+		return math.NaN()
 	}
 	sum := 0.0
 	for from := b.shifted(first, k); from < settle; k++ {
@@ -254,6 +285,9 @@ func (b *bond) price(rate, yld, redemption float64) float64 {
 	if b.coupons == 1 {
 		return (redemption+coupon)/(1+next*yld/b.frequency) - coupon*a/e
 	}
+	if !b.pay(b.coupons) {
+		return math.NaN()
+	}
 	growth := 1 + yld/b.frequency
 	p := redemption/math.Pow(growth, b.coupons-1+next) - coupon*a/e
 	for k := 0.0; k < b.coupons; k++ {
@@ -282,6 +316,10 @@ func (c *Context) duration(n []float64, modified bool) Value {
 	}
 	rate, yld := n[2], n[3]
 	if rate < 0 || yld < 0 {
+		return ErrNum
+	}
+	b.counted = c.later()
+	if !b.pay(b.coupons) {
 		return ErrNum
 	}
 	coupon := 100 * rate / b.frequency
