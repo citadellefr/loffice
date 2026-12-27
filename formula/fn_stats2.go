@@ -142,23 +142,30 @@ func init() {
 			}
 			return Num(n*(n+1)/((n-1)*(n-2)*(n-3))*sum - 3*(n-1)*(n-1)/((n-2)*(n-3)))
 		}},
-		"TRIMMEAN": byValue(2, 2, func(c *Context, v []Value) Value {
-			xs, err := c.numbersIn(v[0])
-			if err != nil {
-				return *err
-			}
-			p, err := c.number(v[1])
-			if err != nil {
-				return *err
-			}
-			if p < 0 || p >= 1 || len(xs) == 0 {
-				return ErrNum
-			}
+		// The series is read and sorted once, for all the percentages.
+		"TRIMMEAN": {min: 2, max: 2, prepare: func(c *Context, v []Value) func(v []Value) Value {
+			xs, bad := c.numbersIn(v[0])
 			sort.Float64s(xs)
-			k := int(math.Floor(float64(len(xs)) * p / 2))
-			kept := xs[k : len(xs)-k]
-			return Num(sumOf(kept) / float64(len(kept)))
-		}),
+			return func(v []Value) Value {
+				if bad != nil {
+					return *bad
+				}
+				p, err := c.number(v[1])
+				if err != nil {
+					return *err
+				}
+				if p < 0 || p >= 1 || len(xs) == 0 {
+					return ErrNum
+				}
+				k := int(math.Floor(float64(len(xs)) * p / 2))
+				kept := xs[k : len(xs)-k]
+				// A sum takes much less than a cell made, as a comparison.
+				if c.later() && !c.spend(float64(len(kept)/cellsPerMade)) {
+					return ErrNum
+				}
+				return Num(sumOf(kept) / float64(len(kept)))
+			}
+		}},
 		"PERCENTRANK.INC": percentRank(),
 		"PERCENTRANK":     percentRank(),
 	})

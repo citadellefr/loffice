@@ -14,6 +14,9 @@ type budget struct {
 	// written into arrays take, in cells too, and made all that was ever
 	// made.
 	held, texts, made int
+	// answered is set once a function has computed a result from a series:
+	// see later.
+	answered bool
 }
 
 // maxHeld bounds the cells a formula holds at once, 72 bytes each, 600 MB:
@@ -25,6 +28,9 @@ const maxHeld = 1 << 23
 // maxMade bounds the cells a formula makes in all, a LAMBDA called taking
 // the time of callCells: a few seconds of calculation. Just under it, 60
 // sums of a million cells take 6 s and 145 MB at most, on a busy machine.
+// A term of a series computed again (see spend) counts as a cell made, 45
+// to 90 ns: NPV and its kind stop after 3 to 6 s over 100000 flows, where
+// 100000 rates would take 11 minutes, and as many IRR estimates hours.
 const (
 	maxMade   = 1 << 26
 	callCells = 32
@@ -52,6 +58,28 @@ func (c *Context) hold(n int) bool {
 		c.exceed()
 	}
 	return !c.over
+}
+
+// spend counts work that makes no cell, which takes the time of n cells
+// made, telling whether the budget allows it. n may be any number a formula
+// gives, such as the periods of a loan.
+func (c *Context) spend(n float64) bool {
+	n = max(n, 0)
+	if !(n <= float64(maxMade-c.made)) {
+		c.exceed()
+	} else {
+		c.made += int(n)
+	}
+	return !c.over
+}
+
+// later tells, as a function starts a result from a series, whether to count
+// its terms: all but those of the first of the formula, so that a single
+// result is never refused, however long its series.
+func (c *Context) later() bool {
+	counted := c.answered
+	c.answered = true
+	return counted
 }
 
 // room tells whether the budget allows a function to make an array of n

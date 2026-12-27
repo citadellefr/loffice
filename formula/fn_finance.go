@@ -80,6 +80,9 @@ func init() {
 				if bad != nil {
 					return *bad
 				}
+				if c.later() && !c.spend(float64(len(flows))) {
+					return ErrNum
+				}
 				sum := 0.0
 				for i, x := range flows {
 					sum += x / math.Pow(1+rate, float64(i+1))
@@ -100,7 +103,11 @@ func init() {
 						return *err
 					}
 				}
+				counted := c.later()
 				return newton(func(r float64) float64 {
+					if counted && !c.spend(float64(len(flows))) {
+						return math.NaN() // newton gives up
+					}
 					s := 0.0
 					for i, f := range flows {
 						s += f / math.Pow(1+r, float64(i))
@@ -122,13 +129,16 @@ func init() {
 			}
 			return Num((cost - salvage) * (life - per + 1) * 2 / (life * (life + 1)))
 		}),
-		"DDB": numbers(4, 5, func(n []float64) Value {
+		"DDB": numbersIn(4, 5, func(c *Context, n []float64) Value {
 			cost, salvage, life, per := n[0], n[1], n[2], n[3]
 			factor := 2.0
 			if len(n) > 4 {
 				factor = n[4]
 			}
 			if life <= 0 || per <= 0 || per > life || factor <= 0 || cost < 0 || salvage < 0 {
+				return ErrNum
+			}
+			if !c.spend(math.Ceil(per)) {
 				return ErrNum
 			}
 			value, dep := cost, 0.0
