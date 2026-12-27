@@ -24,6 +24,8 @@ var formatCases = []struct {
 	want string
 }{
 	{English, 1234.567, "#,##0.00", "1,234.57"},
+	// Cut to 15 digits before it is scaled, or it rounds down.
+	{English, 26754.25499999995, "0.00", "26754.26"},
 	{English, -1234.567, "#,##0.00;[Red](#,##0.00)", "(1,234.57)"},
 	{English, 0, `0.00;-0.00;"zero"`, "zero"},
 	{English, -5, "0", "-5"},

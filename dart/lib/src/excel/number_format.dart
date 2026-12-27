@@ -869,13 +869,15 @@ String fixed(double n, int d) {
 }
 
 /// [n] rounded by [f] to [d] decimals, on the number as Excel shows it:
-/// 15 significant digits, so that 2.675 rounds up.
+/// 15 significant digits, so that 2.675 rounds up. [n] is cut to them before
+/// it is scaled, or the product could round its last one twice.
 double roundDigits(double n, int d, double Function(double) f) {
   if (d > 15 || n == 0) return n;
   final p = math.pow(10, d).toDouble();
-  final x = double.parse((n * p).toStringAsExponential(14));
-  return f(x) / p;
+  return f(_digits15(_digits15(n) * p)) / p;
 }
+
+double _digits15(double n) => double.parse(n.toStringAsExponential(14));
 
 /// The year, month and day a serial number falls on, the 29th of February
 /// 1900 of Excel included.
