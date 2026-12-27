@@ -154,7 +154,8 @@ func init() {
 				return ErrValue
 			}
 			i, at := 0, -1
-			for k := 0; k < int(n); k++ {
+			// n is not made an int: 1E+300 would be a negative one.
+			for k := 0.0; k < math.Trunc(n); k++ {
 				j := strings.Index(s[0][i:], s[1])
 				if j < 0 {
 					return Str(s[0])

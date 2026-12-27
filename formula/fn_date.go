@@ -18,13 +18,20 @@ var (
 func Serial(t time.Time, date1904 bool) float64 {
 	wall := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
 	if date1904 {
-		return wall.Sub(epoch1904).Hours() / 24
+		return daysFrom(epoch1904, wall)
 	}
-	days := wall.Sub(epoch1900).Hours() / 24
+	days := daysFrom(epoch1900, wall)
 	if days < 61 {
 		days--
 	}
 	return days
+}
+
+// daysFrom is the days from an epoch to a moment. Not by time.Sub: a
+// Duration ends 292 years after its start, in 2192 here.
+func daysFrom(epoch, t time.Time) float64 {
+	sec := t.Unix() - epoch.Unix()
+	return (float64(sec/3600) + float64(sec%3600*1e9+int64(t.Nanosecond()))/3.6e12) / 24
 }
 
 // civil is a day as a calendar writes it.

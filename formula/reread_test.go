@@ -159,3 +159,35 @@ func TestPeriodsBeyondExactNumbers(t *testing.T) {
 		}
 	}
 }
+
+// The other loops a number of the formula drives end, whatever its size.
+func TestLoopsOfHugeNumbers(t *testing.T) {
+	b := book(nil)
+	for f, want := range map[string]string{
+		`VDB(2400,300,1E+300,0,1E+300)`:      "#NUM!",
+		`DDB(2400,300,1E+300,1E+300)`:        "#NUM!",
+		`DB(2400,300,1E+300,1E+300)`:         "#NUM!",
+		`FACT(1E+300)`:                       "#NUM!",
+		`FACTDOUBLE(1E+300)`:                 "#NUM!",
+		`PERMUT(1E+300,1E+17)`:               "#NUM!",
+		`COMBIN(1E+300,1E+17)`:               "#NUM!",
+		`GCD(1E+300,7)`:                      "1",
+		`SUBSTITUTE("abc","a","x",1E+17)`:    `"abc"`,
+		`SUBSTITUTE("abc","a","x",1E+300)`:   `"abc"`,
+		`SUBSTITUTE("aaa","a","x",2.9)`:      `"axa"`,
+		`WORKDAY(1,1E+300)`:                  "#NUM!",
+		`NETWORKDAYS(1,1E+300)`:              "#NUM!",
+		`COUPNUM(1,1E+300,4)`:                "#NUM!",
+		`ACCRINT(1,2,1E+300,0.1,1000,4)`:     "#NUM!",
+		`ACCRINT(1,1E+300,3,0.1,1000,4)`:     "#NUM!",
+		`ACCRINT(-1E+300,2,3,0.1,1000,4)`:    "#NUM!",
+		`ACCRINT(1,-1E+300,3,0.1,1000,4)`:    "#NUM!",
+		`ACCRINT(1,2958465,2958466,0.1,1,4)`: "#NUM!",
+		`ACCRINT(DATE(2300,1,1),DATE(2300,7,1),DATE(2301,1,1),0.1,1000,2)`: "100",
+		`ACCRINT(1,2958465,2958465,0.1,1000,4)`:                            "810000",
+	} {
+		if got := eval(t, b, English, f).show(); got != want {
+			t.Errorf("%s = %s, want %s", f, got, want)
+		}
+	}
+}
