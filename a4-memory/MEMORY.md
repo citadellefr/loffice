@@ -14,6 +14,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 - **m302** Banc Chromium piloté par CDP : un raccourci avec modifiers=2 seul ne fait rien sans accessibilité, il faut envoyer un vrai rawKeyDown/keyUp de Control autour de la touche. — _ag1, t90_
 - **m304** (dormante : jamais utile, 0/8) Quand forge est injoignable, `forge run` exécute en local via systemd-run, qui remplace les `${VAR}` des arguments de la commande par l'environnement du poste (vide) et `$$` par `$` : dans un script passé à `sh -c`, écrire `$VAR` sans accolades (un `-fuzz "^${target}\$"` devient `-fuzz "^$"` et « réussit » sans rien fuzzer). — _ag3, t98_
 - **m333** Sonde du corpus (shared/sonde-corpus_probe_test.go.txt) : forum-mso-en4-134670.xlsx dépasse le délai de 30 s par classeur et manque au passage complet ; le relancer seul avec PROBE_ONLY et PROBE_TIMEOUT=8m. — _ag3, t96_
+- **m343** Depuis un worktree a4, git ne marche pas sur forge (.git est un fichier pointeur vers le poste) : pour comparer avant/après, exporter HEAD en local (git archive HEAD -- . ':!corpus') avant forge run. — _ag1, t103_
 
 ### .github/workflows/ci.yml
 - **m308** (dormante : jamais utile, 0/8) CI loffice (setup-go check-latest) : govulncheck v1.1.4 et le fuzz dépendent du dernier patch Go 1.26.x (le 1.26.8 de nixpkgs donne 8 vulnérabilités stdlib atteignables et un faux « context deadline exceeded » en fin de -fuzztime, golang/go#75804, corrigé en 1.26.12). Pour jouer les jobs go, bench et fuzz hors de GitHub, lancer depuis la racine d'une copie de loffice `sh ci-go.sh lint|race|tests|bench|fuzz1|fuzz2` (script du dossier shared du système loffice), qui force GOTOOLCHAIN au dernier patch. — _ag3, t98_
@@ -69,6 +70,9 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 ### xlsx/corpus_test.go
 - **m281** loffice : l'instantané de mcp__a4__run (merge_checks lancés par run compris) n'emporte pas corpus/files (ignoré par git), même avec `forge run --avec corpus/files` : les tests du corpus y sont alors sautés sans échec, ou forge échoue. Commencer cmd par `mkdir -p corpus && cp -r --reflink=auto /home/me/Code/Citadelle/loffice/corpus/files corpus/files` (copie, pas de lien symbolique), puis effacer cette copie à la fin. — _ag3, t89_
 
+### xlsx/external.go
+- **m342** La sonde de corpus de .a4/systems/loffice/shared (sonde-corpus_probe_test.go.txt) construit le calcul avec NewCalc et non d.NewCalc : les caches des liens externes ne sont pas chargés, un écart sur une formule [1]Feuille!… peut être un artefact. — _ag1, t103_
+
 ### xlsx/fuzz_test.go
 - **m311** (dormante : jamais utile, 0/8) loffice : en 30 s de fuzz sur le poste, les cibles xlsx FuzzOpen/FuzzParts, docx FuzzOpen et pptx FuzzOpen ne font qu'une dizaine d'exécutions (legacy FuzzWorkbook environ 200) : leur « ok » couvre très peu ; un défaut de ces cibles peut être intermittent. — _ag3, t98_
 
@@ -96,7 +100,7 @@ Vue générée par a4 — ne pas éditer (outils remember / forget, `a4 mem`, pa
 
 ### formula/fn_lookup.go
 - **m291** (à_revérifier) (dormante : jamais utile, 0/8) ROW et COLUMN d'une plage de plusieurs lignes ou colonnes rendent un tableau de tous les numéros (c.places dans formula/fn_lookup.go) ; les fonctions non traitées valeur par valeur n'en prennent que le premier (c.number passe par c.scalar). — _ag3, t82_
-- **m331** (à_revérifier) loffice/formula : toute recherche approchée ou dichotomique (MATCH, VLOOKUP, HLOOKUP, LOOKUP, XMATCH/XLOOKUP binaires) passe par approximate(keys, n, x, order) (formula/fn_lookup.go) comme Excel (milieu pris sur la longueur entière n, blancs de fin compris, avance une à une sur les clés d'un autre type, arrêt sur égalité) ; ne pas la remplacer par un parcours. blankless ne retire des clés que les vides de fin, et le budget de cellules ne compte pas le temps passé à sauter les autres à chaque recherche. — _ag3, t96_
+- **m341** La recherche binaire d'Excel de XMATCH et XLOOKUP (search_mode 2 et -2) compare les clés de tous les types (nombres < textes < booléens) et n'enjambe que les vides et les erreurs, contrairement à MATCH, VLOOKUP et LOOKUP qui enjambent les autres types (preuve : corpus poi/xlookup.xlsx Sheet2!F2 = 0,22). — _ag1, t103_
 
 ### formula/functions.go
 - **m289** (à_revérifier) Formules loffice : une fonction qui rend un résultat par valeur se déclare avec byValue(min, max, f) (formula/functions.go) et sa chaîne de classes dans `classes` (formula/classes.go) : les arguments v, V ou t arrivent à f en valeurs seules (diffusion de combine, #N/A au-delà d'un tableau trop petit), les r, R et a entiers ; t = une plage de plusieurs cellules donne #VALUE!, un tableau est accepté (Utilitaire d'analyse). Exemple : "ISEVEN": "t" et byValue(1, 1, func(c *Context, v []Value) Value {…}) ; une fonction qui lit ses plages une seule fois pour tous les résultats fixe `prepare` elle-même, comme ifs (formula/criteria.go) pour COUNTIF et SUMIFS. — _ag2, t80_
