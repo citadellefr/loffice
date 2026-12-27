@@ -217,6 +217,107 @@ func Stored(f string) string {
 	return b.String()
 }
 
+// displayed is a formula of a file as Excel shows it, the other way of
+// Stored: without the prefixes, _xlfn.SINGLE(x) as @x,
+// _xlfn.ANCHORARRAY(A1) as A1#, and "@" before the bytes at.
+func displayed(f string, at []int) string {
+	if len(at) == 0 && !strings.Contains(strings.ToLower(f), "_xl") {
+		return f
+	}
+	tokens, err := Tokens(f)
+	if err != nil {
+		return f
+	}
+	var b strings.Builder
+	var show func(from, to int)
+	show = func(from, to int) {
+		for i := from; i < to; i++ {
+			t := tokens[i]
+			if len(at) > 0 && at[0] == t.Pos {
+				b.WriteByte('@')
+				at = at[1:]
+			}
+			text := t.Text
+			if t.Kind == Function || t.Kind == Name {
+				for _, prefix := range []string{"_xlfn.", "_xlws.", paramPrefix} {
+					if hasPrefixFold(text, prefix) {
+						text = text[len(prefix):]
+					}
+				}
+			}
+			if t.Kind == Function {
+				single := strings.EqualFold(text, "SINGLE(")
+				if end := closing(tokens, i); end < to && (single || strings.EqualFold(text, "ANCHORARRAY(")) {
+					loose := single && joins(tokens[i+1:end])
+					if single {
+						b.WriteByte('@')
+					}
+					if loose {
+						b.WriteByte('(')
+					}
+					show(i+1, end)
+					if loose {
+						b.WriteByte(')')
+					}
+					if !single {
+						b.WriteByte('#')
+					}
+					i = end
+					continue
+				}
+			}
+			b.WriteString(text)
+		}
+	}
+	show(0, len(tokens))
+	return b.String()
+}
+
+// closing is the token that closes the call tokens[i] opens, len(tokens) if
+// none does.
+func closing(tokens []Token, i int) int {
+	for depth := 0; i < len(tokens); i++ {
+		switch tokens[i].Kind {
+		case Function, Open:
+			depth++
+		case Close:
+			if depth--; depth == 0 {
+				return i
+			}
+		}
+	}
+	return i
+}
+
+// joins tells whether an operator joins two operands outside any
+// parentheses, which "@" would then take only the first of.
+func joins(tokens []Token) bool {
+	depth, operand := 0, false
+	for _, t := range tokens {
+		switch t.Kind {
+		case Space:
+			continue
+		case Function, Open, OpenArray:
+			depth++
+			operand = false
+			continue
+		case Close, CloseArray:
+			depth--
+		case Comma:
+			operand = false
+			continue
+		case Operator:
+			if depth == 0 && operand && t.Text != "%" && t.Text != "#" && t.Text != ":" {
+				return true
+			}
+			operand = operand && (t.Text == "%" || t.Text == "#")
+			continue
+		}
+		operand = true
+	}
+	return false
+}
+
 // params tells which tokens are names LET and LAMBDA declare, where they
 // declare them and within their scope.
 func params(tokens []Token) []bool {

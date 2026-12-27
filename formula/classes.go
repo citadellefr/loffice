@@ -1,6 +1,7 @@
 package formula
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -88,7 +89,7 @@ var classes = map[string]string{
 
 	"ROW": "r", "COLUMN": "r", "ROWS": "r", "COLUMNS": "r", "AREAS": "r", "SHEET": "r", "SHEETS": "r",
 	"FORMULATEXT": "r", "ISFORMULA": "r", "ISREF": "r", "CELL": "vr", "N": "r", "T": "r",
-	"ISEVEN": "t", "ISODD": "t", "SINGLE": "r", "ANCHORARRAY": "r",
+	"ISEVEN": "t", "ISODD": "t", "SINGLE": "r", "ANCHORARRAY": "r", "TYPE": "r",
 	"CONCAT": "r", "TEXTJOIN": "rvr", "ARRAYTOTEXT": "rv", "TEXTBEFORE": "vrv", "TEXTAFTER": "vrv",
 
 	"LET": "r", "LAMBDA": "r", "ISOMITTED": "r",
@@ -176,6 +177,27 @@ func (e *Engine) Crosses(p Pos) bool {
 	return k != one || r.crosses
 }
 
+// implicitAt are the bytes of the text of an ordinary formula before which
+// Excel shows "@": the ranges and spills it crosses with its cell, and the
+// spill or the UNIQUE that is its whole result. A dynamic or array formula
+// shows none but those written, as SINGLE.
+func (e *Engine) implicitAt(cf *cellFormula) []int {
+	if cf.dynamic || cf.array != nil {
+		return nil
+	}
+	x, err := parse(cf.text, true)
+	if err != nil {
+		return nil
+	}
+	r := reading{e: e, p: cf.pos, names: map[string]kind{}}
+	y, k := r.walk(e.bind(x, cf.pos.Sheet), false)
+	if a, ok := y.(atExpr); ok && k != one {
+		r.at = append(r.at, a.pos)
+	}
+	slices.Sort(r.at)
+	return r.at
+}
+
 // reading rewrites a formula as an ordinary one.
 type reading struct {
 	// e and p look up the names and the tables of the formula of a cell, to
@@ -186,12 +208,22 @@ type reading struct {
 	names map[string]kind
 	// crosses is set once a range is crossed.
 	crosses bool
+	// at are the positions of the atExpr crossed.
+	at []int
 }
 
 // walk rewrites an expression and tells its kind. forced is set within an
 // argument of class a, where nothing is crossed.
 func (r *reading) walk(x Expr, forced bool) (Expr, kind) {
 	switch x := x.(type) {
+	case atExpr:
+		c, spill := x.x.(callExpr)
+		y, k := r.walk(x.x, forced)
+		x.x = y
+		if spill && c.name == "ANCHORARRAY" {
+			k = area // of one cell too: Excel shows "@" before any spill
+		}
+		return x, k
 	case boundExpr:
 		if len(x.refs) > 1 || len(x.refs) == 1 && !single(x.refs[0].Area) {
 			return x, area
@@ -255,6 +287,9 @@ func (r *reading) value(x Expr, forced bool) (Expr, kind) {
 		return x, array
 	}
 	r.crosses = true
+	if a, ok := x.(atExpr); ok {
+		r.at = append(r.at, a.pos)
+	}
 	return crossExpr{x}, one
 }
 
@@ -279,6 +314,10 @@ func (r *reading) call(x callExpr, forced bool) (Expr, kind) {
 				}()
 			}
 		}
+	}
+	if defined {
+		// What an unknown function takes is unknown: no "@" is shown there.
+		defer func(n int) { r.at = r.at[:n] }(len(r.at))
 	}
 	args := make([]Expr, len(x.args))
 	for i, a := range x.args {

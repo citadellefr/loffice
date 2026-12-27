@@ -27,6 +27,12 @@ type (
 	percentExpr struct{ x Expr }
 	// spillExpr is x#, the array a dynamic formula spills.
 	spillExpr struct{ x Expr }
+	// atExpr locates, for FORMULATEXT, an operand Excel may show "@" before:
+	// pos is the byte where it starts. Only implicitAt asks the parser for them.
+	atExpr struct {
+		pos int
+		x   Expr
+	}
 	// binaryExpr is an operator between two operands: arithmetic,
 	// comparison, "&", and the reference operators ":", " " and ",".
 	binaryExpr struct {
@@ -68,6 +74,7 @@ func (structExpr) expr()  {}
 func (unaryExpr) expr()   {}
 func (percentExpr) expr() {}
 func (spillExpr) expr()   {}
+func (atExpr) expr()      {}
 func (binaryExpr) expr()  {}
 func (callExpr) expr()    {}
 func (invokeExpr) expr()  {}
@@ -85,6 +92,8 @@ type parser struct {
 	tokens []token
 	i      int
 	depth  int
+	// marks wraps in an atExpr the operands implicitAt may mark.
+	marks bool
 }
 
 // MaxDepth is how deep a formula may nest functions, parentheses and
@@ -106,12 +115,14 @@ func (p *parser) enter() error {
 func (p *parser) leave() { p.depth-- }
 
 // Parse reads a formula, written without its "=".
-func Parse(f string) (Expr, error) {
+func Parse(f string) (Expr, error) { return parse(f, false) }
+
+func parse(f string, marks bool) (Expr, error) {
 	all, err := Tokens(f)
 	if err != nil {
 		return nil, err
 	}
-	p := &parser{}
+	p := &parser{marks: marks}
 	spaced := false
 	for _, t := range all {
 		if t.Kind == Space {
@@ -282,7 +293,7 @@ func (p *parser) primary() (Expr, error) {
 	case Error:
 		return errorExpr(strings.ToUpper(t.Text)), nil
 	case Reference:
-		return refExpr{t.Ref}, nil
+		return p.mark(t, refExpr{t.Ref}), nil
 	case Name:
 		if s, ok := ParseStructured(t.Text); ok {
 			return structExpr{s}, nil
@@ -315,6 +326,9 @@ func (p *parser) primary() (Expr, error) {
 			}
 			x = invokeExpr{x, args}
 		}
+		if c, ok := x.(callExpr); ok && (c.name == "ANCHORARRAY" || c.name == "UNIQUE") {
+			x = p.mark(t, x)
+		}
 		return x, nil
 	case Open:
 		if err := p.enter(); err != nil {
@@ -346,6 +360,20 @@ func (p *parser) primary() (Expr, error) {
 		return p.array()
 	}
 	return nil, ErrSyntax
+}
+
+// mark is x located at its first token t, unless parentheses open just
+// before it: where Excel then shows "@" is not known.
+func (p *parser) mark(t *token, x Expr) Expr {
+	if !p.marks {
+		return x
+	}
+	for i := range p.tokens {
+		if p.tokens[i].Pos == t.Pos && i > 0 && p.tokens[i-1].Kind == Open {
+			return x
+		}
+	}
+	return atExpr{t.Pos, x}
 }
 
 // paramPrefix is the prefix files give the names LET and LAMBDA declare.
