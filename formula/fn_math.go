@@ -326,8 +326,9 @@ func init() {
 		}},
 		"SUMIF":  ifs(2, 3, sumLast, totalOf),
 		"SUMIFS": ifs(3, 255, sumFirst, totalOf),
-		"SUBTOTAL": {min: 2, max: 255, call: func(c *Context, args []Expr) Value {
-			n, err := c.number(c.Eval(args[0]))
+		"SUBTOTAL": byValue(2, 255, func(c *Context, v []Value) Value {
+			held := c.held
+			n, err := c.number(v[0])
 			if err != nil {
 				return *err
 			}
@@ -339,42 +340,75 @@ func init() {
 			if n > 100 {
 				skip = skipNested | skipHidden
 			}
-			refs, err := c.visible(args[1:], skip, true)
+			refs, err := c.visible(v[1:], skip, true)
 			if err != nil {
 				return *err
 			}
-			return functions[name].call(c, refs)
-		}},
-		"AGGREGATE": {min: 3, max: 255, call: func(c *Context, args []Expr) Value {
-			n, err := c.number(c.Eval(args[0]))
-			if err != nil {
-				return *err
-			}
-			o, err := c.number(c.Eval(args[1]))
-			if err != nil {
-				return *err
-			}
-			if n < 1 || n >= float64(len(aggregates)+1) || o < 0 || o >= float64(len(aggregateSkips)) {
-				return ErrValue
-			}
-			name, skip := aggregates[int(n)-1], aggregateSkips[int(o)]
-			values := args[2:]
-			if n >= 14 {
-				if len(args) != 4 {
+			return c.aggregate(name, refs, held)
+		}),
+		"AGGREGATE": {min: 3, max: 255, prepare: func(c *Context, all []Value) func(v []Value) Value {
+			one := isAlone(all[0]) && isAlone(all[1])
+			return func(v []Value) Value {
+				held := c.held
+				n, err := c.number(v[0])
+				if err != nil {
+					return *err
+				}
+				o, err := c.number(v[1])
+				if err != nil {
+					return *err
+				}
+				if n < 1 || n >= float64(len(aggregates)+1) || o < 0 || o >= float64(len(aggregateSkips)) {
 					return ErrValue
 				}
-				values = args[2:3]
+				name, skip := aggregates[int(n)-1], aggregateSkips[int(o)]
+				values := v[2:]
+				if n >= firstRanked {
+					if len(v) != 4 || several(v[3]) && !one {
+						return ErrValue
+					}
+					values = v[2:3]
+				}
+				refs, err := c.visible(values, skip, false)
+				if err != nil {
+					return *err
+				}
+				if n >= firstRanked {
+					refs = append(refs, valueExpr{v[3]})
+				}
+				return c.aggregate(name, refs, held)
 			}
-			refs, err := c.visible(values, skip, false)
-			if err != nil {
-				return *err
-			}
-			if n >= 14 {
-				refs = append(refs, args[3])
-			}
-			return functions[name].call(c, refs)
 		}},
 	})
+}
+
+// aggregate calls the function that SUBTOTAL or AGGREGATE stands for. What
+// it read is free for the next code of an array, held being what was held
+// before; an array of results stays.
+func (c *Context) aggregate(name string, refs []Expr, held int) Value {
+	v := functions[name].call(c, refs)
+	if v.Type != TypeArray {
+		c.held = held
+	}
+	return v
+}
+
+// firstRanked is the first function of AGGREGATE whose last argument is a
+// single value, the k of LARGE, rather than more to aggregate.
+const firstRanked = 14
+
+// ranked tells whether AGGREGATE takes its fourth argument value by value:
+// all its functions must read it as k.
+func (c *Context) ranked(v []Value) bool {
+	if len(v) != 4 {
+		return false
+	}
+	for _, x := range c.grid(v[0]).Cells {
+		if n, err := c.number(x); err != nil || n < firstRanked {
+			return false
+		}
+	}
+	return true
 }
 
 var subtotals = map[int]string{1: "AVERAGE", 2: "COUNT", 3: "COUNTA", 4: "MAX", 5: "MIN", 6: "PRODUCT",
@@ -399,10 +433,9 @@ var aggregateSkips = []int{skipNested, skipNested | skipHidden, skipNested | ski
 // visible are the arguments of SUBTOTAL and AGGREGATE as the function
 // they call reads them: arrays whose cells left out are blank. Only
 // references are taken when refs.
-func (c *Context) visible(args []Expr, skip int, refs bool) ([]Expr, *Value) {
-	out := make([]Expr, 0, len(args))
-	for _, a := range args {
-		v := c.Eval(a)
+func (c *Context) visible(values []Value, skip int, refs bool) ([]Expr, *Value) {
+	out := make([]Expr, 0, len(values))
+	for _, v := range values {
 		switch {
 		case v.Type == TypeRange:
 			for _, r := range v.Refs {
@@ -413,13 +446,24 @@ func (c *Context) visible(args []Expr, skip int, refs bool) ([]Expr, *Value) {
 		case refs:
 			return nil, &ErrValue
 		case skip&skipErrors != 0 && v.Type == TypeArray:
-			t := &Table{Rows: v.Arr.Rows, Cols: v.Arr.Cols, Cells: slices.Clone(v.Arr.Cells)}
-			for i, x := range t.Cells {
-				if x.Type == TypeError {
-					t.Cells[i] = Value{}
-				}
+			// An array of codes reads it again for each, which takes time.
+			if c.made += v.Arr.Rows * v.Arr.Cols; !c.hold(0) {
+				return nil, &ErrNum
 			}
-			out = append(out, valueExpr{Value{Type: TypeArray, Arr: t}})
+			bad := func(x Value) bool { return x.Type == TypeError }
+			if slices.ContainsFunc(v.Arr.Cells, bad) {
+				if !c.hold(len(v.Arr.Cells)) {
+					return nil, &ErrNum
+				}
+				t := &Table{Rows: v.Arr.Rows, Cols: v.Arr.Cols, Cells: slices.Clone(v.Arr.Cells)}
+				for i, x := range t.Cells {
+					if bad(x) {
+						t.Cells[i] = Value{}
+					}
+				}
+				v.Arr = t
+			}
+			out = append(out, valueExpr{v})
 		case skip&skipErrors != 0 && v.Type == TypeError:
 			out = append(out, valueExpr{})
 		default:
@@ -429,8 +473,11 @@ func (c *Context) visible(args []Expr, skip int, refs bool) ([]Expr, *Value) {
 	return out, nil
 }
 
-// visibleCells are the values of an area, blank in the cells left out.
+// visibleCells are the values of an area, blank in the cells left out. The
+// rows below the last one filled are not read: no aggregate counts a blank.
 func (c *Context) visibleCells(a Area3, skip int) Value {
+	filled, _ := c.Book.Size(a.Sheet)
+	a.R2 = max(a.R1, min(a.R2, filled))
 	t := c.table(a)
 	rows, _ := c.Book.(Rows)
 	nested, _ := c.Book.(interface {

@@ -71,7 +71,7 @@ func (c *Context) Eval(e Expr) Value {
 	// for those a LAMBDA keeps; a name gives an array already counted.
 	if _, name := e.(nameExpr); !name && v.Type != TypeLambda {
 		c.held = before
-		if v.Type == TypeArray {
+		if v.Type == TypeArray || v.Type == TypeRefs {
 			c.hold(len(v.Arr.Cells))
 		}
 	}
@@ -305,6 +305,9 @@ func (c *Context) defined(x Expr) Value {
 // deref turns a reference into the values it points to: the value of a
 // cell, or an array.
 func (c *Context) deref(v Value) Value {
+	if v.Type == TypeRefs {
+		return ErrValue
+	}
 	if v.Type != TypeRange {
 		return v
 	}
@@ -411,6 +414,8 @@ func (c *Context) scalar(v Value) Value {
 			return ErrValue
 		}
 		return v.Arr.Cells[0]
+	case TypeRefs:
+		return ErrValue
 	case TypeLambda:
 		return ErrCalc
 	}
@@ -527,6 +532,8 @@ func (c *Context) grid(v Value) *Table {
 			return &Table{Rows: 1, Cols: 1, Cells: []Value{ErrValue}}
 		}
 		return c.table(v.Refs[0])
+	case TypeRefs:
+		v = ErrValue
 	}
 	return &Table{Rows: 1, Cols: 1, Cells: []Value{v}}
 }
@@ -534,7 +541,7 @@ func (c *Context) grid(v Value) *Table {
 // mapValues applies f to a value, or to each value of an array.
 func (c *Context) mapValues(v Value, f func(Value) Value) Value {
 	if v.Type != TypeArray && v.Type != TypeRange {
-		return f(v)
+		return f(c.deref(v))
 	}
 	if v.Type == TypeRange && len(v.Refs) == 1 && v.Refs[0].R1 == v.Refs[0].R2 && v.Refs[0].C1 == v.Refs[0].C2 {
 		return f(c.deref(v))

@@ -1176,7 +1176,7 @@ func cellValue(v Value) Value {
 	switch v.Type {
 	case TypeBlank:
 		return Num(0)
-	case TypeArray, TypeRange:
+	case TypeArray, TypeRange, TypeRefs:
 		return ErrValue
 	case TypeLambda:
 		return ErrCalc
